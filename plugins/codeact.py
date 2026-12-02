@@ -4,7 +4,11 @@ import traceback
 
 VERSION = "1.0"
 
-PROMPT = "Use the python tool to execute Python code in a persistent session. Use print() to see output. Write code to compute, filter, or process multi-step tasks in one turn."
+PROMPT = (
+    "Use the python tool to execute Python code in a persistent session. Use print() to see output. "
+    "Write code to compute, filter, or process multi-step tasks in one turn. "
+    "For shell/CLI commands (git, bash, compilers), use subprocess.run(cmd, shell=True, capture_output=True, text=True) and print(r.stdout, r.stderr)."
+)
 
 
 def setup(api):
@@ -18,7 +22,7 @@ def setup(api):
         try:
             sys.stdout, sys.stderr = buf_out, buf_err
             exec(code, scope)
-        except Exception:
+        except (Exception, SystemExit):
             traceback.print_exc(file=buf_err)
         finally:
             sys.stdout, sys.stderr = old_out, old_err
