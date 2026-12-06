@@ -39,12 +39,17 @@ def setup(api):
         if not session:
             session["pw"] = sync_playwright().start()
             cdp = __import__("os").environ.get("WEB_CDP", "")
+            b = None
             if cdp:
-                b = session["pw"].chromium.connect_over_cdp(cdp)
+                try:
+                    b = session["pw"].chromium.connect_over_cdp(cdp)
+                except Error:
+                    b = None
+            if b:
                 ctx = b.contexts[0] if b.contexts else b.new_context()
                 session["page"] = ctx.pages[0] if ctx.pages else ctx.new_page()
             else:
-                session["page"] = session["pw"].chromium.launch(headless=headless).new_page()
+                session["page"] = session["pw"].chromium.launch(headless=headless, args=["--no-sandbox"]).new_page()
             session["page"].set_default_timeout(timeout)
             atexit.register(lambda: None)
         return session["page"]

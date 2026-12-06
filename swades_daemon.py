@@ -1,4 +1,4 @@
-import json, os, sqlite3, subprocess, threading, time
+import json, os, re, sqlite3, subprocess, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -11,7 +11,7 @@ API_KEY = os.environ.get("AGENT_API_KEY", "local")
 PORT = int(os.environ.get("SWADES_PORT", "6081"))
 os.makedirs(WORK, exist_ok=True)
 LOCK = threading.Lock()
-ACTIVE = {"proc": None, "job_id": None}
+ACTIVE = {}
 
 def db():
     c = sqlite3.connect(DB_PATH, check_same_thread=False)
@@ -24,13 +24,22 @@ def init_db():
         c.execute("CREATE TABLE IF NOT EXISTS jobs(id INTEGER PRIMARY KEY AUTOINCREMENT, user TEXT, bot TEXT, task TEXT, status TEXT, log TEXT, ts REAL)")
         c.execute("CREATE TABLE IF NOT EXISTS routines(id INTEGER PRIMARY KEY AUTOINCREMENT, bot TEXT, task TEXT, interval_sec INT, next_run REAL)")
         for n, m, p, r in [
+            ("auto", DEF_MODEL, "auto", "Auto-router: picks @coder, @browser, or @cua"),
             ("coder", DEF_MODEL, "codeact", "Fast coding & testing bot"),
             ("browser", DEF_MODEL, "browser", "Visual Chromium browser bot: ALWAYS use web_open/web_click/web_type/web_scroll (never web_fetch) so pages open visibly on screen."),
             ("cua", CUA_MODEL, "cua", "Desktop/canvas vision CUA bot"),
         ]:
             c.execute("INSERT OR IGNORE INTO bots VALUES(?,?,?,?,?)", (n, m, p, r, ""))
 
-ROSTER = "Team: @coder (code/bash/files), @browser (web_open/click/scroll), @cua (desktop/canvas). Delegate sub-tasks on new lines as: @botname <task>"
+def _route(task):
+    t = task.lower()
+    if any(k in t for k in ("canvas", "desktop", "xdotool", "screenshot", "gui", "cua_")):
+        return "cua"
+    if "http://" in t or "https://" in t or any(k in t for k in ("web_open", "website", "webpage", "browser", "web_scroll")):
+        return "browser"
+    return "coder"
+
+ROSTER = "Team: @coder (code/bash/files), @browser (web_open/click/scroll), @cua (desktop/canvas). Delegate on new lines: @bot <task>, or spawn a new roster bot: @spawn <name> <codeact|browser|cua> <task>"
 def run_job(job_id, bot_name, task, user="default", hop=0):
     with db() as c:
         b = dict(c.execute("SELECT * FROM bots WHERE name=?", (bot_name,)).fetchone())
@@ -42,13 +51,14 @@ def run_job(job_id, bot_name, task, user="default", hop=0):
         "AGENT_FAST": env.get("AGENT_FAST", "1"), "AGENT_CRITIC": env.get("AGENT_CRITIC", "0"),
         "AGENT_BASE_URL": BASE_URL, "AGENT_API_KEY": API_KEY,
         "AGENT_MODEL": b["model"], "AGENT_PLUGINS": b["plugins"],
-        "AGENT_ROOT": WORK, "AGENT_HOME": f"/tmp/swades_bot_{bot_name}", "PYTHONDONTWRITEBYTECODE": "1",
+        "AGENT_ROOT": WORK, "AGENT_HOME": f"/tmp/swades_bot_{bot_name}",
+        "PYTHONDONTWRITEBYTECODE": "1", "PYTHONUNBUFFERED": "1",
     })
-    p = subprocess.Popen(["python3", os.path.join(BASE_DIR, "main.py"), f"[{b['role']}] {ROSTER}\nTASK: {task}{mem}"],
+    p = subprocess.Popen(["python3", "-u", os.path.join(BASE_DIR, "main.py"), f"[{b['role']}] {ROSTER}\nTASK: {task}{mem}"],
                          cwd=WORK, env=env, stdin=subprocess.DEVNULL,
                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
     with LOCK:
-        ACTIVE["proc"], ACTIVE["job_id"] = p, job_id
+        ACTIVE[job_id] = p
     out = ""
     for line in p.stdout:
         out = (out + line)[-12000:]
@@ -62,15 +72,22 @@ def run_job(job_id, bot_name, task, user="default", hop=0):
         old_mem = c.execute("SELECT memory FROM bots WHERE name=?", (bot_name,)).fetchone()["memory"]
         new_mem = (old_mem + f"\n- {task[:80]} -> {summary}")[-4000:]
         c.execute("UPDATE bots SET memory=? WHERE name=?", (new_mem, bot_name))
+        known = {r["name"] for r in c.execute("SELECT name FROM bots WHERE name!='auto'")}
     with LOCK:
-        ACTIVE["proc"], ACTIVE["job_id"] = None, None
-    import re
+        ACTIVE.pop(job_id, None)
     if hop < 2:
-        for target, sub in re.findall(r"(?m)^@(coder|browser|cua)\s+(.+)$", out):
-            if target != bot_name:
+        for name, plug, sub in re.findall(r"(?m)^@spawn\s+([a-z0-9_-]+)\s+(codeact|browser|cua)\s+(.+)$", out):
+            with db() as c:
+                c.execute("INSERT OR IGNORE INTO bots VALUES(?,?,?,?,?)",
+                          (name, CUA_MODEL if plug == "cua" else DEF_MODEL, plug, f"Dynamic {plug} specialist", ""))
+            enqueue(name, sub.strip(), user, hop + 1)
+        for target, sub in re.findall(r"(?m)^@([a-z0-9_-]+)\s+(.+)$", out):
+            if target in known and target != bot_name:
                 enqueue(target, sub.strip(), user, hop + 1)
 
 def enqueue(bot, task, user="default", hop=0):
+    if bot == "auto":
+        bot = _route(task)
     with db() as c:
         cur = c.execute("INSERT INTO jobs(user,bot,task,status,log,ts) VALUES(?,?,?,?,?,?)", (user, bot, task, "running", "", time.time()))
         jid = cur.lastrowid
@@ -126,8 +143,8 @@ button.teal{background:#0f766e;border-color:#0f766e}
     <iframe src="/live/vnc.html?autoconnect=1&resize=scale&path=live/websockify"></iframe>
   </div>
   <div class="right">
-    <div style="display:flex;justify-content:space-between;align-items:center"><b>Bot Control &amp; Output</b><span id="activeBot" style="color:#60a5fa;font-size:12px">coder</span></div>
-    <textarea id="task" placeholder="Give instruction... (use @coder, @browser, @cua for handoffs)"></textarea>
+    <div style="display:flex;justify-content:space-between;align-items:center"><b>Bot Control &amp; Output</b><span id="activeBot" style="color:#60a5fa;font-size:12px">auto</span></div>
+    <textarea id="task" placeholder="Give any instruction... (@auto routes automatically; or use @coder, @browser, @cua, @spawn)"></textarea>
     <div class="row"><button style="flex:1" onclick="go()">Run Bot</button><button class="stop" onclick="fetch('/ui/stop',{method:'POST'})">Stop</button></div>
     <div class="row"><input id="sec" type="number" value="300" style="width:78px"><button class="teal" style="flex:1" onclick="sched()">Schedule Routine (sec)</button></div>
     <h2>Selected Bot Memory</h2>
@@ -137,23 +154,24 @@ button.teal{background:#0f766e;border-color:#0f766e}
   </div>
 </div>
 <script>
-let curBot="coder";
+let curBot="auto",selJob=null;
 function pick(b){curBot=b;activeBot.textContent=b;renderBots();}
+function pickJob(id){selJob=id;}
 let lastData={bots:[],jobs:[],routines:[]};
 function renderBots(){
   bots.innerHTML=lastData.bots.map(b=>`<div class="bot ${b.name===curBot?"active":""}" onclick="pick('${b.name}')"><b>@${b.name}</b><small>${b.model} &bull; ${b.plugins} &bull; mem ${b.mem_bytes}B</small></div>`).join("");
   const cur=lastData.bots.find(b=>b.name===curBot);
   mem.textContent=(cur&&cur.memory)||"(empty)";
 }
-async function go(){await fetch("/ui/run",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({user:user.value||"default",bot:curBot,task:task.value})});}
+async function go(){selJob=null;await fetch("/ui/run",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({user:user.value||"default",bot:curBot,task:task.value})});}
 async function sched(){await fetch("/ui/routine",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({bot:curBot,task:task.value,interval_sec:+sec.value})});}
 setInterval(async()=>{
   const r=await fetch("/ui/status").then(x=>x.json());lastData=r;renderBots();
-  const j=r.jobs[0];st.textContent=j?j.status.toUpperCase():"IDLE";
+  const j=(selJob&&r.jobs.find(x=>x.id===selJob))||r.jobs[0];st.textContent=j?j.status.toUpperCase():"IDLE";
   st.style.color=(j&&j.status==="running")?"#f59e0b":"#22c55e";
   if(j&&log.textContent!==j.log){log.textContent=j.log;log.scrollTop=log.scrollHeight;}
   routines.textContent=r.routines.length?r.routines.map(x=>`@${x.bot} every ${x.interval_sec}s: ${x.task.slice(0,45)}`).join("\n"):"None";
-  jobs.textContent=r.jobs.map(x=>`#${x.id} [${x.user}] @${x.bot} -> ${x.status}`).join("\n")||"None";
+  jobs.innerHTML=r.jobs.map(x=>`<div style="cursor:pointer;${j&&j.id===x.id?"color:#60a5fa":""}" onclick="pickJob(${x.id})">#${x.id} [${x.user}] @${x.bot} -> ${x.status}</div>`).join("")||"None";
 },1000);
 </script></body></html>"""
 
@@ -177,17 +195,21 @@ class H(BaseHTTPRequestHandler):
         d = json.loads(self.rfile.read(n) or b"{}")
         if self.path.startswith("/stop"):
             with LOCK:
-                if ACTIVE["proc"]: ACTIVE["proc"].terminate()
+                for p in list(ACTIVE.values()):
+                    p.terminate()
             return self._send(200, "application/json", "{}")
         if self.path.startswith("/routine"):
             with db() as c:
                 c.execute("INSERT INTO routines(bot,task,interval_sec,next_run) VALUES(?,?,?,?)",
-                          (d.get("bot", "coder"), d.get("task", ""), int(d.get("interval_sec", 300)), time.time() + int(d.get("interval_sec", 300))))
+                          (d.get("bot", "auto"), d.get("task", ""), int(d.get("interval_sec", 300)), time.time() + int(d.get("interval_sec", 300))))
             return self._send(200, "application/json", "{\"ok\":true}")
-        jid = enqueue(d.get("bot", "coder"), d.get("task", ""), d.get("user", "default"))
+        jid = enqueue(d.get("bot", "auto"), d.get("task", ""), d.get("user", "default"))
         return self._send(200, "application/json", json.dumps({"job_id": jid}))
 
-if __name__ == "__main__":
+def serve():
     init_db()
     threading.Thread(target=scheduler, daemon=True).start()
     ThreadingHTTPServer(("127.0.0.1", PORT), H).serve_forever()
+
+if __name__ == "__main__":
+    serve()

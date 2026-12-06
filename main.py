@@ -3478,5 +3478,8 @@ def selftest():
 if __name__ == "__main__":
     if "--selftest" in sys.argv:
         selftest()
+    elif "--ui" in sys.argv:
+        import swades_daemon
+        swades_daemon.serve()
     else:
         main()
