@@ -2157,10 +2157,11 @@ class ReAct:
         limit = cfg.max_tools + kit.extra
         if len(self.tools) > limit:
             raise AgentError(f"{len(self.tools)} tools exceeds limit {limit}")
-        if os.environ.get("AGENT_FAST") == "1":
+        self.fast = (cfg.mode != "plan" and os.environ.get("AGENT_STRICT", "0") != "1" and os.environ.get("AGENT_FAST", "1") == "1")
+        if self.fast:
             self.tools.pop("plan", None)
         self.schemas = [t.schema() for t in self.tools.values()]
-        base_p = "Autonomous agent. Use tools to complete and verify TASK cleanly. Fix any failing command before replying." if os.environ.get("AGENT_FAST") == "1" else CORE
+        base_p = "Autonomous agent. Use tools to complete and verify TASK cleanly. Fix any failing command before replying." if self.fast else CORE
         self.system = [{"type": "text", "text": base_p + "\n" + kit.prompt}]
 
     def _say(self, text):
@@ -2386,6 +2387,7 @@ class ReAct:
     def _cycle(self, msgs, cycle):
         self.plan = {"delta": "", "steps": []}
         planned, used, nudges, last_fail = False, 0, 0, False
+        self.used_cua = False
         for _ in range(self.cfg.max_steps):
             self._trim(msgs)
             worker = self.kit.speculate() if self.cfg.speculative and self.kit.speculate else None
@@ -2406,7 +2408,7 @@ class ReAct:
             text = "".join(b["text"] for b in content if b["type"] == "text").strip()
             calls = [b for b in content if b["type"] == "tool_use"]
             if not calls:
-                if os.environ.get("AGENT_FAST") == "1" and used > 0:
+                if self.fast and used > 0:
                     if last_fail and nudges < self.cfg.max_nudges:
                         nudges += 1
                         msgs.append({"role": "user", "content": "Last command/tool failed. Fix the error and re-run to verify before finishing."})
@@ -2440,6 +2442,7 @@ class ReAct:
                     used += 1
                 outs[call["id"]] = (out, err)
                 last_fail = bool(err or (call["name"] == "run" and not out.startswith("exit 0\n") and out != "exit 0"))
+                if call["name"].startswith("cua_"): self.used_cua = True
             if batch:
                 for call in spawns:
                     call["input"].setdefault("isolate", True)
@@ -2489,7 +2492,8 @@ class ReAct:
                 steps = "\n".join(f"{n}. {s}" for n, s in enumerate(self.plan["steps"], 1))
                 return self._end(task, "plan", cycle, carry, last, repeats, f"PLAN\n{delta}\n{steps}".rstrip())
             if converged:
-                ok, found = self._review(task, f"{delta}\n{summary}".strip()) if judged else (True, "")
+                escalate = judged and (not self.fast or self.used_cua or self.meter.errors >= 2 or self.meter.spawns > 0)
+                ok, found = self._review(task, f"{delta}\n{summary}".strip()) if escalate else (True, "")
                 if ok:
                     return self._end(task, "done", cycle, carry, last, repeats, f"DONE (cycle {cycle})\n{delta}")
                 delta = found
@@ -2651,6 +2655,7 @@ class ScriptedLLM:
 
 
 def selftest():
+    os.environ["AGENT_STRICT"] = "1"
     import builtins
     import contextlib
     import tempfile

@@ -1,8 +1,14 @@
 import json, os, sqlite3, subprocess, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-DB_PATH = os.environ.get("SWADES_DAEMON_DB", "/root/.swades_daemon.db")
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+DB_PATH = os.environ.get("SWADES_DAEMON_DB", os.path.expanduser("~/.swades_daemon.db"))
 WORK = os.environ.get("SWADES_DAEMON_ROOT", "/tmp/swades_shared_ws")
+DEF_MODEL = os.environ.get("AGENT_MODEL", "gpt-oss:20b")
+CUA_MODEL = os.environ.get("SWADES_CUA_MODEL", DEF_MODEL)
+BASE_URL = os.environ.get("AGENT_BASE_URL", "http://127.0.0.1:11434/v1")
+API_KEY = os.environ.get("AGENT_API_KEY", "local")
+PORT = int(os.environ.get("SWADES_PORT", "6081"))
 os.makedirs(WORK, exist_ok=True)
 LOCK = threading.Lock()
 ACTIVE = {"proc": None, "job_id": None}
@@ -18,9 +24,9 @@ def init_db():
         c.execute("CREATE TABLE IF NOT EXISTS jobs(id INTEGER PRIMARY KEY AUTOINCREMENT, user TEXT, bot TEXT, task TEXT, status TEXT, log TEXT, ts REAL)")
         c.execute("CREATE TABLE IF NOT EXISTS routines(id INTEGER PRIMARY KEY AUTOINCREMENT, bot TEXT, task TEXT, interval_sec INT, next_run REAL)")
         for n, m, p, r in [
-            ("coder", "gpt-oss:20b", "codeact", "Fast coding & testing bot"),
-            ("browser", "gpt-oss:20b", "browser", "Visual Chromium browser bot: ALWAYS use web_open/web_click/web_type/web_scroll (never web_fetch) so pages open visibly on screen."),
-            ("cua", "qwen3-vl:32b", "cua", "Desktop/canvas vision CUA bot"),
+            ("coder", DEF_MODEL, "codeact", "Fast coding & testing bot"),
+            ("browser", DEF_MODEL, "browser", "Visual Chromium browser bot: ALWAYS use web_open/web_click/web_type/web_scroll (never web_fetch) so pages open visibly on screen."),
+            ("cua", CUA_MODEL, "cua", "Desktop/canvas vision CUA bot"),
         ]:
             c.execute("INSERT OR IGNORE INTO bots VALUES(?,?,?,?,?)", (n, m, p, r, ""))
 
@@ -30,13 +36,15 @@ def run_job(job_id, bot_name, task, user="default", hop=0):
         b = dict(c.execute("SELECT * FROM bots WHERE name=?", (bot_name,)).fetchone())
     mem = f"\n[Bot Memory]\n{b['memory'][-1200:]}\n" if b["memory"] else ""
     env = os.environ.copy()
+    has_ui = bool(env.get("DISPLAY") or env.get("WEB_CDP"))
     env.update({
-        "DISPLAY": ":99", "WEB_HEADLESS": "0", "WEB_CDP": "http://127.0.0.1:9222", "AGENT_FAST": "1", "AGENT_CRITIC": "0",
-        "AGENT_BASE_URL": "http://127.0.0.1:11434/v1", "AGENT_API_KEY": "local",
+        "WEB_HEADLESS": env.get("WEB_HEADLESS", "0" if has_ui else "1"),
+        "AGENT_FAST": env.get("AGENT_FAST", "1"), "AGENT_CRITIC": env.get("AGENT_CRITIC", "0"),
+        "AGENT_BASE_URL": BASE_URL, "AGENT_API_KEY": API_KEY,
         "AGENT_MODEL": b["model"], "AGENT_PLUGINS": b["plugins"],
         "AGENT_ROOT": WORK, "AGENT_HOME": f"/tmp/swades_bot_{bot_name}", "PYTHONDONTWRITEBYTECODE": "1",
     })
-    p = subprocess.Popen(["python3", "/root/Swades/main.py", f"[{b['role']}] {ROSTER}\nTASK: {task}{mem}"],
+    p = subprocess.Popen(["python3", os.path.join(BASE_DIR, "main.py"), f"[{b['role']}] {ROSTER}\nTASK: {task}{mem}"],
                          cwd=WORK, env=env, stdin=subprocess.DEVNULL,
                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
     with LOCK:
@@ -182,4 +190,4 @@ class H(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     init_db()
     threading.Thread(target=scheduler, daemon=True).start()
-    ThreadingHTTPServer(("127.0.0.1", 6081), H).serve_forever()
+    ThreadingHTTPServer(("127.0.0.1", PORT), H).serve_forever()
