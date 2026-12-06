@@ -527,7 +527,7 @@ class Config:
             skill_dir=skill_dir,
             plugins=plugins_on,
             plugin_names=names,
-            plugin_tools=_num("AGENT_PLUGIN_TOOLS", 5, 0),
+            plugin_tools=_num("AGENT_PLUGIN_TOOLS", 16, 0),
             market=_get("AGENT_REGISTRY") or "",
             ignore=IGNORE | extra,
             run_env=env_keep,
@@ -1093,7 +1093,18 @@ class LLM:
         blocks = []
         if message.get("content"):
             blocks.append({"type": "text", "text": message["content"]})
-        for call in message.get("tool_calls") or []:
+        calls = list(message.get("tool_calls") or [])
+        if not calls and message.get("content"):
+            txt, dec, idx = message["content"].strip(), json.JSONDecoder(), 0
+            while idx < len(txt):
+                pos = txt.find("{", idx)
+                if pos < 0: break
+                try: obj, end = dec.raw_decode(txt, pos); idx = end
+                except ValueError: idx = pos + 1; continue
+                if isinstance(obj, dict) and isinstance(obj.get("name"), str) and isinstance(obj.get("arguments"), dict):
+                    calls.append({"function": {"name": obj["name"], "arguments": json.dumps(obj["arguments"])}})
+            if calls: blocks = [b for b in blocks if b["type"] != "text"]
+        for call in calls:
             fn = call.get("function") or {}
             try:
                 args = json.loads(fn.get("arguments") or "{}")
@@ -2146,8 +2157,11 @@ class ReAct:
         limit = cfg.max_tools + kit.extra
         if len(self.tools) > limit:
             raise AgentError(f"{len(self.tools)} tools exceeds limit {limit}")
+        if os.environ.get("AGENT_FAST") == "1":
+            self.tools.pop("plan", None)
         self.schemas = [t.schema() for t in self.tools.values()]
-        self.system = [{"type": "text", "text": CORE + "\n" + kit.prompt}]
+        base_p = "Autonomous agent. Use tools to complete and verify TASK cleanly. Fix any failing command before replying." if os.environ.get("AGENT_FAST") == "1" else CORE
+        self.system = [{"type": "text", "text": base_p + "\n" + kit.prompt}]
 
     def _say(self, text):
         say("\n".join(self.pad + line for line in text.split("\n")))
@@ -2167,6 +2181,8 @@ class ReAct:
         names = a.get("tools")
         if isinstance(names, str):
             names = [n.strip() for n in names.split(",") if n.strip()]
+        if names:
+            names = list(dict.fromkeys([*names, "read_file", "find_files", "grep"]))
         cfg = replace(self.cfg, critic=False, max_cycles=self.cfg.child_cycles)
         work = base = iso = None
         if a.get("isolate"):
@@ -2369,7 +2385,7 @@ class ReAct:
 
     def _cycle(self, msgs, cycle):
         self.plan = {"delta": "", "steps": []}
-        planned, used, nudges = False, 0, 0
+        planned, used, nudges, last_fail = False, 0, 0, False
         for _ in range(self.cfg.max_steps):
             self._trim(msgs)
             worker = self.kit.speculate() if self.cfg.speculative and self.kit.speculate else None
@@ -2390,6 +2406,13 @@ class ReAct:
             text = "".join(b["text"] for b in content if b["type"] == "text").strip()
             calls = [b for b in content if b["type"] == "tool_use"]
             if not calls:
+                if os.environ.get("AGENT_FAST") == "1" and used > 0:
+                    if last_fail and nudges < self.cfg.max_nudges:
+                        nudges += 1
+                        msgs.append({"role": "user", "content": "Last command/tool failed. Fix the error and re-run to verify before finishing."})
+                        continue
+                    self.plan["delta"] = text
+                    return True, text
                 if planned:
                     return False, text
                 nudges += 1
@@ -2416,6 +2439,7 @@ class ReAct:
                     out, err = self._call(call)
                     used += 1
                 outs[call["id"]] = (out, err)
+                last_fail = bool(err or (call["name"] == "run" and not out.startswith("exit 0\n") and out != "exit 0"))
             if batch:
                 for call in spawns:
                     call["input"].setdefault("isolate", True)

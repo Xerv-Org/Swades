@@ -1,0 +1,185 @@
+import json, os, sqlite3, subprocess, threading, time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+DB_PATH = os.environ.get("SWADES_DAEMON_DB", "/root/.swades_daemon.db")
+WORK = os.environ.get("SWADES_DAEMON_ROOT", "/tmp/swades_shared_ws")
+os.makedirs(WORK, exist_ok=True)
+LOCK = threading.Lock()
+ACTIVE = {"proc": None, "job_id": None}
+
+def db():
+    c = sqlite3.connect(DB_PATH, check_same_thread=False)
+    c.row_factory = sqlite3.Row
+    return c
+
+def init_db():
+    with db() as c:
+        c.execute("CREATE TABLE IF NOT EXISTS bots(name TEXT PRIMARY KEY, model TEXT, plugins TEXT, role TEXT, memory TEXT)")
+        c.execute("CREATE TABLE IF NOT EXISTS jobs(id INTEGER PRIMARY KEY AUTOINCREMENT, user TEXT, bot TEXT, task TEXT, status TEXT, log TEXT, ts REAL)")
+        c.execute("CREATE TABLE IF NOT EXISTS routines(id INTEGER PRIMARY KEY AUTOINCREMENT, bot TEXT, task TEXT, interval_sec INT, next_run REAL)")
+        for n, m, p, r in [
+            ("coder", "gpt-oss:20b", "codeact", "Fast coding & testing bot"),
+            ("browser", "gpt-oss:20b", "browser", "Visual Chromium browser bot: ALWAYS use web_open/web_click/web_type/web_scroll (never web_fetch) so pages open visibly on screen."),
+            ("cua", "qwen3-vl:32b", "cua", "Desktop/canvas vision CUA bot"),
+        ]:
+            c.execute("INSERT OR IGNORE INTO bots VALUES(?,?,?,?,?)", (n, m, p, r, ""))
+
+ROSTER = "Team: @coder (code/bash/files), @browser (web_open/click/scroll), @cua (desktop/canvas). Delegate sub-tasks on new lines as: @botname <task>"
+def run_job(job_id, bot_name, task, user="default", hop=0):
+    with db() as c:
+        b = dict(c.execute("SELECT * FROM bots WHERE name=?", (bot_name,)).fetchone())
+    mem = f"\n[Bot Memory]\n{b['memory'][-1200:]}\n" if b["memory"] else ""
+    env = os.environ.copy()
+    env.update({
+        "DISPLAY": ":99", "WEB_HEADLESS": "0", "WEB_CDP": "http://127.0.0.1:9222", "AGENT_FAST": "1", "AGENT_CRITIC": "0",
+        "AGENT_BASE_URL": "http://127.0.0.1:11434/v1", "AGENT_API_KEY": "local",
+        "AGENT_MODEL": b["model"], "AGENT_PLUGINS": b["plugins"],
+        "AGENT_ROOT": WORK, "AGENT_HOME": f"/tmp/swades_bot_{bot_name}", "PYTHONDONTWRITEBYTECODE": "1",
+    })
+    p = subprocess.Popen(["python3", "/root/Swades/main.py", f"[{b['role']}] {ROSTER}\nTASK: {task}{mem}"],
+                         cwd=WORK, env=env, stdin=subprocess.DEVNULL,
+                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
+    with LOCK:
+        ACTIVE["proc"], ACTIVE["job_id"] = p, job_id
+    out = ""
+    for line in p.stdout:
+        out = (out + line)[-12000:]
+        with db() as c:
+            c.execute("UPDATE jobs SET log=? WHERE id=?", (out, job_id))
+    rc = p.wait()
+    st = "done" if rc == 0 else f"exit_{rc}"
+    summary = out.strip().splitlines()[-1][:200] if out.strip() else st
+    with db() as c:
+        c.execute("UPDATE jobs SET status=?, log=? WHERE id=?", (st, out, job_id))
+        old_mem = c.execute("SELECT memory FROM bots WHERE name=?", (bot_name,)).fetchone()["memory"]
+        new_mem = (old_mem + f"\n- {task[:80]} -> {summary}")[-4000:]
+        c.execute("UPDATE bots SET memory=? WHERE name=?", (new_mem, bot_name))
+    with LOCK:
+        ACTIVE["proc"], ACTIVE["job_id"] = None, None
+    import re
+    if hop < 2:
+        for target, sub in re.findall(r"(?m)^@(coder|browser|cua)\s+(.+)$", out):
+            if target != bot_name:
+                enqueue(target, sub.strip(), user, hop + 1)
+
+def enqueue(bot, task, user="default", hop=0):
+    with db() as c:
+        cur = c.execute("INSERT INTO jobs(user,bot,task,status,log,ts) VALUES(?,?,?,?,?,?)", (user, bot, task, "running", "", time.time()))
+        jid = cur.lastrowid
+    threading.Thread(target=run_job, args=(jid, bot, task, user, hop), daemon=True).start()
+    return jid
+
+def scheduler():
+    while True:
+        now = time.time()
+        with db() as c:
+            due = c.execute("SELECT * FROM routines WHERE next_run<=?", (now,)).fetchall()
+            for r in due:
+                c.execute("UPDATE routines SET next_run=? WHERE id=?", (now + r["interval_sec"], r["id"]))
+                enqueue(r["bot"], r["task"])
+        time.sleep(2)
+
+HTML = r"""<!doctype html><html><head><meta charset="utf-8"><title>Swades OS — Bot Roster & Live Desktop</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:100%;height:100%;overflow:hidden;background:#0b1120;font-family:system-ui,sans-serif;color:#e2e8f0}
+#app{display:grid;grid-template-columns:250px 1fr 380px;width:100%;height:100%}
+.side{background:#0f172a;border-right:1px solid #1e293b;padding:12px;display:flex;flex-direction:column;gap:10px;overflow:auto}
+.right{background:#0f172a;border-left:1px solid #1e293b;padding:12px;display:flex;flex-direction:column;gap:8px;overflow:hidden}
+.mid{position:relative;background:#020617}
+iframe{width:100%;height:100%;border:0;display:block}
+h2{font-size:13px;text-transform:uppercase;letter-spacing:.05em;color:#94a3b8;margin-top:4px}
+.bot{padding:8px 10px;border:1px solid #1e293b;border-radius:8px;cursor:pointer;background:#111827;font-size:12px}
+.bot.active{border-color:#3b82f6;background:#1e293b}
+.bot small{display:block;color:#94a3b8;font-size:11px;margin-top:2px}
+input,textarea,button{font:inherit;font-size:12px;border-radius:6px;border:1px solid #334155;background:#020617;color:#e2e8f0;padding:7px}
+textarea{height:76px;resize:vertical}
+button{background:#2563eb;border-color:#2563eb;cursor:pointer;font-weight:600}
+button.stop{background:#dc2626;border-color:#dc2626}
+button.teal{background:#0f766e;border-color:#0f766e}
+.row{display:flex;gap:6px}
+.pill{font-size:11px;padding:2px 7px;border-radius:999px;background:#1e293b;color:#22c55e}
+#log{flex:1;overflow:auto;background:#020617;border:1px solid #1e293b;border-radius:6px;padding:8px;font:11px/1.4 monospace;white-space:pre-wrap;color:#cbd5e1}
+.card{background:#020617;border:1px solid #1e293b;border-radius:6px;padding:7px;font-size:11px;color:#94a3b8;max-height:110px;overflow:auto;white-space:pre-wrap}
+</style></head><body>
+<div id="app">
+  <div class="side">
+    <div style="display:flex;justify-content:space-between;align-items:center"><b>Swades OS</b><span id="st" class="pill">IDLE</span></div>
+    <h2>User Thread</h2>
+    <input id="user" value="soham" placeholder="User name">
+    <h2>Bot Roster</h2>
+    <div id="bots"></div>
+    <h2>Routines</h2>
+    <div id="routines" class="card">None</div>
+    <h2>Recent Jobs</h2>
+    <div id="jobs" class="card">None</div>
+  </div>
+  <div class="mid">
+    <iframe src="/live/vnc.html?autoconnect=1&resize=scale&path=live/websockify"></iframe>
+  </div>
+  <div class="right">
+    <div style="display:flex;justify-content:space-between;align-items:center"><b>Bot Control &amp; Output</b><span id="activeBot" style="color:#60a5fa;font-size:12px">coder</span></div>
+    <textarea id="task" placeholder="Give instruction... (use @coder, @browser, @cua for handoffs)"></textarea>
+    <div class="row"><button style="flex:1" onclick="go()">Run Bot</button><button class="stop" onclick="fetch('/ui/stop',{method:'POST'})">Stop</button></div>
+    <div class="row"><input id="sec" type="number" value="300" style="width:78px"><button class="teal" style="flex:1" onclick="sched()">Schedule Routine (sec)</button></div>
+    <h2>Selected Bot Memory</h2>
+    <div id="mem" class="card">(empty)</div>
+    <h2>Live Execution Log</h2>
+    <div id="log">Ready.</div>
+  </div>
+</div>
+<script>
+let curBot="coder";
+function pick(b){curBot=b;activeBot.textContent=b;renderBots();}
+let lastData={bots:[],jobs:[],routines:[]};
+function renderBots(){
+  bots.innerHTML=lastData.bots.map(b=>`<div class="bot ${b.name===curBot?"active":""}" onclick="pick('${b.name}')"><b>@${b.name}</b><small>${b.model} &bull; ${b.plugins} &bull; mem ${b.mem_bytes}B</small></div>`).join("");
+  const cur=lastData.bots.find(b=>b.name===curBot);
+  mem.textContent=(cur&&cur.memory)||"(empty)";
+}
+async function go(){await fetch("/ui/run",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({user:user.value||"default",bot:curBot,task:task.value})});}
+async function sched(){await fetch("/ui/routine",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({bot:curBot,task:task.value,interval_sec:+sec.value})});}
+setInterval(async()=>{
+  const r=await fetch("/ui/status").then(x=>x.json());lastData=r;renderBots();
+  const j=r.jobs[0];st.textContent=j?j.status.toUpperCase():"IDLE";
+  st.style.color=(j&&j.status==="running")?"#f59e0b":"#22c55e";
+  if(j&&log.textContent!==j.log){log.textContent=j.log;log.scrollTop=log.scrollHeight;}
+  routines.textContent=r.routines.length?r.routines.map(x=>`@${x.bot} every ${x.interval_sec}s: ${x.task.slice(0,45)}`).join("\n"):"None";
+  jobs.textContent=r.jobs.map(x=>`#${x.id} [${x.user}] @${x.bot} -> ${x.status}`).join("\n")||"None";
+},1000);
+</script></body></html>"""
+
+class H(BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def _send(self, code, ct, b):
+        self.send_response(code); self.send_header("Content-Type", ct); self.end_headers()
+        self.wfile.write(b.encode() if isinstance(b, str) else b)
+    def do_GET(self):
+        if self.path.startswith("/status"):
+            with db() as c:
+                data = {
+                    "bots": [dict(r) for r in c.execute("SELECT name,model,plugins,length(memory) as mem_bytes,memory FROM bots")],
+                    "jobs": [dict(r) for r in c.execute("SELECT id,user,bot,task,status,log,ts FROM jobs ORDER BY id DESC LIMIT 8")],
+                    "routines": [dict(r) for r in c.execute("SELECT * FROM routines")],
+                }
+            return self._send(200, "application/json", json.dumps(data))
+        return self._send(200, "text/html; charset=utf-8", HTML)
+    def do_POST(self):
+        n = int(self.headers.get("Content-Length", 0))
+        d = json.loads(self.rfile.read(n) or b"{}")
+        if self.path.startswith("/stop"):
+            with LOCK:
+                if ACTIVE["proc"]: ACTIVE["proc"].terminate()
+            return self._send(200, "application/json", "{}")
+        if self.path.startswith("/routine"):
+            with db() as c:
+                c.execute("INSERT INTO routines(bot,task,interval_sec,next_run) VALUES(?,?,?,?)",
+                          (d.get("bot", "coder"), d.get("task", ""), int(d.get("interval_sec", 300)), time.time() + int(d.get("interval_sec", 300))))
+            return self._send(200, "application/json", "{\"ok\":true}")
+        jid = enqueue(d.get("bot", "coder"), d.get("task", ""), d.get("user", "default"))
+        return self._send(200, "application/json", json.dumps({"job_id": jid}))
+
+if __name__ == "__main__":
+    init_db()
+    threading.Thread(target=scheduler, daemon=True).start()
+    ThreadingHTTPServer(("127.0.0.1", 6081), H).serve_forever()

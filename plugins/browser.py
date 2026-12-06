@@ -30,14 +30,23 @@ def setup(api):
         raise api.AgentError("pip install playwright && playwright install chromium")
     headless, private = api.flag("WEB_HEADLESS", "1"), api.flag("WEB_PRIVATE", "0")
     chars, rows, timeout = api.num("WEB_CHARS", 6000), api.num("WEB_ELEMENTS", 80), api.num("WEB_TIMEOUT", 30) * 1000
+    from concurrent.futures import ThreadPoolExecutor
+    pool = ThreadPoolExecutor(max_workers=1)
+    run_pw = lambda fn: (lambda a=None: pool.submit(fn, a).result())
     session = {}
 
     def page():
         if not session:
             session["pw"] = sync_playwright().start()
-            session["page"] = session["pw"].chromium.launch(headless=headless).new_page()
+            cdp = __import__("os").environ.get("WEB_CDP", "")
+            if cdp:
+                b = session["pw"].chromium.connect_over_cdp(cdp)
+                ctx = b.contexts[0] if b.contexts else b.new_context()
+                session["page"] = ctx.pages[0] if ctx.pages else ctx.new_page()
+            else:
+                session["page"] = session["pw"].chromium.launch(headless=headless).new_page()
             session["page"].set_default_timeout(timeout)
-            atexit.register(session["pw"].stop)
+            atexit.register(lambda: None)
         return session["page"]
 
     def guard(url):
@@ -91,16 +100,22 @@ def setup(api):
             settle(p)
         return view()
 
+    def scroll(a):
+        page().mouse.wheel(0, int((a or {}).get("dy") or 600))
+        page().wait_for_timeout(300)
+        return view()
+
     def shot(_):
         import base64
         raw = page().screenshot(type="png")
         return api.Img("image/png", base64.b64encode(raw).decode("ascii"), "page screenshot")
 
     need, opt = api.need, api.opt
-    api.tool("web_open", "Open a public http(s) URL; returns page text and numbered elements.", {"url": need()}, open_url)
-    api.tool("web_view", "Current page text and numbered elements.", {}, view, safe=True)
-    api.tool("web_click", "Click element number id from the latest view; returns the new view.", {"id": need("integer")}, click)
-    api.tool("web_type", "Type text into element id; submit=true presses Enter. Returns the new view.", {"id": need("integer"), "text": need(), "submit": opt("boolean")}, type_text)
-    api.tool("web_shot", "Screenshot of the current page as an image.", {}, shot, safe=True)
+    api.tool("web_open", "Open a public http(s) URL; returns page text and numbered elements.", {"url": need()}, run_pw(open_url))
+    api.tool("web_view", "Current page text and numbered elements.", {}, run_pw(view), safe=True)
+    api.tool("web_click", "Click element number id from the latest view; returns the new view.", {"id": need("integer")}, run_pw(click))
+    api.tool("web_type", "Type text into element id; submit=true presses Enter. Returns the new view.", {"id": need("integer"), "text": need(), "submit": opt("boolean")}, run_pw(type_text))
+    api.tool("web_scroll", "Scroll vertically by dy pixels (positive=down, negative=up); returns the new view.", {"dy": opt("integer")}, run_pw(scroll), safe=True)
+    api.tool("web_shot", "Screenshot of the current page as an image.", {}, run_pw(shot), safe=True)
     api.prompt(PROMPT)
     api.check(CHECK)
