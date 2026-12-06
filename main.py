@@ -2162,7 +2162,8 @@ class ReAct:
             self.tools.pop("plan", None)
         self.schemas = [t.schema() for t in self.tools.values()]
         base_p = "Autonomous agent. Use tools to complete and verify TASK cleanly. Fix any failing command before replying." if self.fast else CORE
-        self.system = [{"type": "text", "text": base_p + "\n" + kit.prompt}]
+        ctx = next(((cfg.root / f).read_text("utf-8", "replace")[:4000] for f in ("SWADES.md", "AGENTS.md", "CLAUDE.md") if (cfg.root / f).is_file()), "")
+        self.system = [{"type": "text", "text": base_p + "\n" + kit.prompt + (f"\n\n[PROJECT CONTEXT]\n{ctx}" if ctx else "")}]
 
     def _say(self, text):
         say("\n".join(self.pad + line for line in text.split("\n")))
@@ -2590,6 +2591,35 @@ def main():
     again = opts["continue"] if opts["continue"] is not None else (_get("AGENT_CONTINUE") or "")
     again = "" if again.lower() in ("0", "false", "no", "off") else again
     state = None
+    interactive = not words and not again and not _get("AGENT_TASK") and sys.stdin.isatty() and not inColab and not cfg.as_json
+    if interactive:
+        print(f"Swades Chat | model={cfg.model} root={cfg.root} (/clear, /exit)")
+        state = None
+        while True:
+            try:
+                task = prompt("swades> ").strip()
+            except (EOFError, KeyboardInterrupt):
+                print()
+                break
+            if not task:
+                continue
+            if task in ("/exit", "/quit"):
+                break
+            if task == "/clear":
+                state = None
+                cfg = replace(cfg, session=uuid.uuid4().hex[:8])
+                print("cleared session")
+                continue
+            host = Host(cfg).load()
+            try:
+                agent = ReAct(cfg, LLM(cfg, meter), host.build(), host, meter=meter, sessions=sessions)
+                print("\n" + agent.run(task, state))
+                state = sessions.load(cfg.session)
+            except (Halt, AgentError, ToolError, KeyboardInterrupt) as exc:
+                print(f"\n{exc}", file=sys.stderr)
+            finally:
+                host.close()
+        return
     try:
         if again:
             state = sessions.pick("" if again.lower() in RESUME_LATEST else again)

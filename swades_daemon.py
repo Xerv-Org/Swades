@@ -147,29 +147,45 @@ button.teal{background:#0f766e;border-color:#0f766e}
     <textarea id="task" placeholder="Give any instruction... (@auto routes automatically; or use @coder, @browser, @cua, @spawn)"></textarea>
     <div class="row"><button style="flex:1" onclick="go()">Run Bot</button><button class="stop" onclick="fetch('/ui/stop',{method:'POST'})">Stop</button></div>
     <div class="row"><input id="sec" type="number" value="300" style="width:78px"><button class="teal" style="flex:1" onclick="sched()">Schedule Routine (sec)</button></div>
-    <h2>Selected Bot Memory</h2>
+    <h2>Selected Bot Model &amp; Memory</h2>
+    <div class="row"><input id="botModel" style="flex:1" placeholder="Model name"><button onclick="saveModel()">Set Model</button></div>
     <div id="mem" class="card">(empty)</div>
-    <h2>Live Execution Log</h2>
+    <h2>Output &amp; Live Execution</h2>
     <div id="log">Ready.</div>
   </div>
 </div>
 <script>
-let curBot="auto",selJob=null;
+let curBot="auto",selJob=null,lastBot="";
 function pick(b){curBot=b;activeBot.textContent=b;renderBots();}
 function pickJob(id){selJob=id;}
 let lastData={bots:[],jobs:[],routines:[]};
 function renderBots(){
   bots.innerHTML=lastData.bots.map(b=>`<div class="bot ${b.name===curBot?"active":""}" onclick="pick('${b.name}')"><b>@${b.name}</b><small>${b.model} &bull; ${b.plugins} &bull; mem ${b.mem_bytes}B</small></div>`).join("");
   const cur=lastData.bots.find(b=>b.name===curBot);
+  if(cur&&curBot!==lastBot){botModel.value=cur.model;lastBot=curBot;}
   mem.textContent=(cur&&cur.memory)||"(empty)";
 }
+async function saveModel(){await fetch("/ui/model",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({bot:curBot,model:botModel.value.trim()})});}
 async function go(){selJob=null;await fetch("/ui/run",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({user:user.value||"default",bot:curBot,task:task.value})});}
 async function sched(){await fetch("/ui/routine",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({bot:curBot,task:task.value,interval_sec:+sec.value})});}
+function esc(s){return s.replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));}
+function fmtLog(raw){
+  const lines=raw.split("\n"),trace=[],ans=[];
+  let inTrace=true;
+  for(const l of lines){
+    if(inTrace&&(/^(checkpoint |mode=|=== cycle |\[[0-9]+\] |  |ledger |tokens=|\s*$)/.test(l)))trace.push(l);
+    else{inTrace=false;ans.push(l);}
+  }
+  const tHtml=trace.length?`<details ${ans.length?"":"open"}><summary style="cursor:pointer;color:#94a3b8;margin-bottom:6px">Trace (${trace.length} lines)</summary><pre style="color:#94a3b8;font-size:11px;white-space:pre-wrap">${esc(trace.join("\n"))}</pre></details>`:"";
+  const aHtml=ans.length?`<div style="margin-top:6px;color:#f8fafc;font:13px/1.5 system-ui,sans-serif;white-space:pre-wrap">${esc(ans.join("\n").trim())}</div>`:"";
+  return tHtml+aHtml||"Ready.";
+}
+let prevRaw="";
 setInterval(async()=>{
   const r=await fetch("/ui/status").then(x=>x.json());lastData=r;renderBots();
   const j=(selJob&&r.jobs.find(x=>x.id===selJob))||r.jobs[0];st.textContent=j?j.status.toUpperCase():"IDLE";
   st.style.color=(j&&j.status==="running")?"#f59e0b":"#22c55e";
-  if(j&&log.textContent!==j.log){log.textContent=j.log;log.scrollTop=log.scrollHeight;}
+  if(j&&prevRaw!==j.log){prevRaw=j.log;log.innerHTML=fmtLog(j.log);log.scrollTop=log.scrollHeight;}
   routines.textContent=r.routines.length?r.routines.map(x=>`@${x.bot} every ${x.interval_sec}s: ${x.task.slice(0,45)}`).join("\n"):"None";
   jobs.innerHTML=r.jobs.map(x=>`<div style="cursor:pointer;${j&&j.id===x.id?"color:#60a5fa":""}" onclick="pickJob(${x.id})">#${x.id} [${x.user}] @${x.bot} -> ${x.status}</div>`).join("")||"None";
 },1000);
@@ -198,6 +214,11 @@ class H(BaseHTTPRequestHandler):
                 for p in list(ACTIVE.values()):
                     p.terminate()
             return self._send(200, "application/json", "{}")
+        if self.path.startswith("/model"):
+            if d.get("bot") and d.get("model"):
+                with db() as c:
+                    c.execute("UPDATE bots SET model=? WHERE name=?", (d["model"], d["bot"]))
+            return self._send(200, "application/json", "{\"ok\":true}")
         if self.path.startswith("/routine"):
             with db() as c:
                 c.execute("INSERT INTO routines(bot,task,interval_sec,next_run) VALUES(?,?,?,?)",
