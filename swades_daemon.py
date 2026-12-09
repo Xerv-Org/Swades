@@ -107,25 +107,25 @@ def scheduler():
 HTML = r"""<!doctype html><html><head><meta charset="utf-8"><title>Swades OS — Bot Roster & Live Desktop</title>
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
-html,body{width:100%;height:100%;overflow:hidden;background:#0b1120;font-family:system-ui,sans-serif;color:#e2e8f0}
+html,body{width:100%;height:100%;overflow:hidden;background:#000000;font-family:system-ui,sans-serif;color:#FFFFFF}
 #app{display:grid;grid-template-columns:250px 1fr 380px;width:100%;height:100%}
-.side{background:#0f172a;border-right:1px solid #1e293b;padding:12px;display:flex;flex-direction:column;gap:10px;overflow:auto}
-.right{background:#0f172a;border-left:1px solid #1e293b;padding:12px;display:flex;flex-direction:column;gap:8px;overflow:hidden}
-.mid{position:relative;background:#020617}
+.side{background:#000000;border-right:1px solid #262626;padding:12px;display:flex;flex-direction:column;gap:10px;overflow:auto}
+.right{background:#000000;border-left:1px solid #262626;padding:12px;display:flex;flex-direction:column;gap:8px;overflow:hidden}
+.mid{position:relative;background:#000000}
 iframe{width:100%;height:100%;border:0;display:block}
-h2{font-size:13px;text-transform:uppercase;letter-spacing:.05em;color:#94a3b8;margin-top:4px}
-.bot{padding:8px 10px;border:1px solid #1e293b;border-radius:8px;cursor:pointer;background:#111827;font-size:12px}
-.bot.active{border-color:#3b82f6;background:#1e293b}
-.bot small{display:block;color:#94a3b8;font-size:11px;margin-top:2px}
-input,textarea,button{font:inherit;font-size:12px;border-radius:6px;border:1px solid #334155;background:#020617;color:#e2e8f0;padding:7px}
+h2{font-size:13px;text-transform:uppercase;letter-spacing:.05em;color:#DD8343;margin-top:4px}
+.bot{padding:8px 10px;border:1px solid #262626;border-radius:8px;cursor:pointer;background:#0a0a0a;font-size:12px;color:#FFFFFF}
+.bot.active{border-color:#DD8343;background:#141414}
+.bot small{display:block;color:#a3a3a3;font-size:11px;margin-top:2px}
+input,textarea,button{font:inherit;font-size:12px;border-radius:6px;border:1px solid #262626;background:#000000;color:#FFFFFF;padding:7px}
 textarea{height:76px;resize:vertical}
-button{background:#2563eb;border-color:#2563eb;cursor:pointer;font-weight:600}
-button.stop{background:#dc2626;border-color:#dc2626}
-button.teal{background:#0f766e;border-color:#0f766e}
+button{background:#DD8343;border-color:#DD8343;color:#000000;cursor:pointer;font-weight:700}
+button.stop{background:#dc2626;border-color:#dc2626;color:#FFFFFF}
+button.teal{background:#000000;border-color:#DD8343;color:#DD8343}
 .row{display:flex;gap:6px}
-.pill{font-size:11px;padding:2px 7px;border-radius:999px;background:#1e293b;color:#22c55e}
-#log{flex:1;overflow:auto;background:#020617;border:1px solid #1e293b;border-radius:6px;padding:8px;font:11px/1.4 monospace;white-space:pre-wrap;color:#cbd5e1}
-.card{background:#020617;border:1px solid #1e293b;border-radius:6px;padding:7px;font-size:11px;color:#94a3b8;max-height:110px;overflow:auto;white-space:pre-wrap}
+.pill{font-size:11px;padding:2px 7px;border-radius:999px;background:#141414;border:1px solid #DD8343;color:#DD8343}
+#log{flex:1;overflow:auto;background:#000000;border:1px solid #262626;border-radius:6px;padding:8px;font:11px/1.4 monospace;white-space:pre-wrap;color:#FFFFFF}
+.card{background:#000000;border:1px solid #262626;border-radius:6px;padding:7px;font-size:11px;color:#FFFFFF;max-height:110px;overflow:auto;white-space:pre-wrap}
 </style></head><body>
 <div id="app">
   <div class="side">

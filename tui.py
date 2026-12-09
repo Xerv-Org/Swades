@@ -1,0 +1,278 @@
+import json, os, re, readline, shutil, sys, threading, time, urllib.error, urllib.request, uuid
+
+BG = "\033[48;2;0;0;0m"
+R, B, D = "\033[0m" + BG, "\033[1m", "\033[38;2;150;150;150m"
+W = "\033[38;2;255;255;255m"
+C = "\033[38;2;221;131;67m"
+G, Y, E = C, C, "\033[38;2;248;113;113m"
+FRAMES = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
+
+def _fetch_models(url, key):
+    if not url or not key:
+        return [], "missing url or key"
+    req = urllib.request.Request(f"{url.rstrip('/')}/models", headers={"Authorization": f"Bearer {key}", "User-Agent": "swades/1.0"})
+    try:
+        with urllib.request.urlopen(req, timeout=8) as r:
+            data = json.loads(r.read().decode("utf-8", "replace"))
+        ids = sorted({x["id"] for x in (data.get("data") or []) if isinstance(x, dict) and x.get("id")})
+        return ids, ""
+    except urllib.error.HTTPError as exc:
+        return [], f"HTTP {exc.code}"
+    except Exception as exc:
+        return [], str(exc)
+
+def _save_prefs(cfg):
+    p = cfg.home / "tui.json"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps({"provider": cfg.provider, "base_url": cfg.base_url, "model": cfg.model, "key": cfg.key}))
+    os.chmod(p, 0o600)
+
+def _load_prefs(cfg, replace):
+    p = cfg.home / "tui.json"
+    if not p.is_file():
+        return cfg
+    try:
+        d = json.loads(p.read_text())
+        return replace(cfg, provider=cfg.provider if os.environ.get("AGENT_PROVIDER") else d.get("provider", cfg.provider),
+                       base_url=cfg.base_url if os.environ.get("AGENT_BASE_URL") else d.get("base_url", cfg.base_url),
+                       model=cfg.model or d.get("model", ""), key=cfg.key or d.get("key", ""))
+    except Exception:
+        return cfg
+
+def _w():
+    return max(40, min(90, shutil.get_terminal_size((80, 24)).columns))
+
+def _banner(cfg):
+    w = _w()
+    mode = "strict" if os.environ.get("AGENT_STRICT") == "1" else "fast"
+    root = str(cfg.root)
+    if len(root) > 22:
+        root = "..." + root[-19:]
+    info = f" Swades | {cfg.model or '(unset)'} ({cfg.provider}) | {mode} | {root}"[:w - 2]
+    top = f"{BG}{C}╭{'─' * (w - 2)}╮{R}"
+    mid = f"{BG}{C}│{W}{B}{info:<{w - 2}}{C}│{R}"
+    bot = f"{BG}{C}╰{'─' * (w - 2)}╯{R}"
+    print(f"\n{top}\n{mid}\n{bot}")
+    print(f"{D}  /help  /provider  /models  /model  /key  /url  /mode  /undo  /clear  /exit{R}\n")
+    if not cfg.model or not cfg.key:
+        print(f"{C}  ! Set /provider, /key <api_key>, and /model <#|name> first.{R}\n")
+
+def _fmt_event(line):
+    if line.startswith("=== cycle "):
+        n = line.strip("= ")
+        return f"\n{D}── {n} ──{R}"
+    m = re.match(r"^(\s*)\[(\d+)\]\s+(\S+)\s+(\{.*?\})\s+->\s+(.*)$", line)
+    if m:
+        pad, _, tool, args, res = m.groups()
+        bad = res.startswith("ERR") or (res.startswith("exit ") and not res.startswith("exit 0"))
+        ico = f"{E}✗{R}" if bad else f"{G}✓{R}"
+        short = args if len(args) <= 56 else args[:53] + "..."
+        return f"{pad}  {ico} {C}{tool}{R} {D}{short}{R} {D}→{R} {res[:90]}"
+    if line.startswith("checkpoint "):
+        return f"  {D}◆ {line}{R}"
+    if line.lstrip().startswith("thinking: "):
+        return f"  {D}💭 {line.lstrip()[10:]}{R}"
+    if line.lstrip().startswith("thought: "):
+        return f"  {D}💬 {line.lstrip()[9:]}{R}"
+    return f"  {D}{line}{R}"
+
+def _fmt_answer(text):
+    out, in_code = [], False
+    for line in text.splitlines():
+        if line.startswith("DONE (cycle "):
+            out.append(f"\n{C}{B}✓ {line}{R}")
+        elif line.startswith("```"):
+            in_code = not in_code
+            out.append(f"{C}{line}{R}")
+        elif in_code:
+            out.append(f"{BG}{W}  {line}{R}")
+        elif line.startswith("#"):
+            out.append(f"{C}{B}{line}{R}")
+        else:
+            out.append(f"{W}{re.sub(r'\*\*(.+?)\*\*', rf'{C}{B}\1{R}{W}', line)}{R}")
+    return "\n".join(out)
+
+class _Spinner:
+    def __init__(self):
+        self._stop = threading.Event()
+        self._t = None
+    def start(self):
+        self._stop.clear()
+        t0 = time.time()
+        def spin():
+            i = 0
+            while not self._stop.is_set():
+                sys.stdout.write(f"\r\033[K{C}{FRAMES[i % len(FRAMES)]}{R} {D}Working... {time.time() - t0:.1f}s{R}")
+                sys.stdout.flush()
+                i += 1
+                self._stop.wait(0.1)
+        self._t = threading.Thread(target=spin, daemon=True)
+        self._t.start()
+    def clear(self):
+        sys.stdout.write("\r\033[K")
+        sys.stdout.flush()
+    def stop(self):
+        self._stop.set()
+        if self._t:
+            self._t.join(timeout=0.3)
+        self.clear()
+
+def _show_models(models):
+    if not models:
+        print(f"{Y}  No models fetched. Run /key <valid_key> or /models.{R}")
+        return
+    for i, mid in enumerate(models[:25], 1):
+        print(f"{D}  [{C}{i:>2}{D}] {W}{mid}{R}")
+    if len(models) > 25:
+        print(f"{D}  ... +{len(models) - 25} more (type name or /model <#>){R}")
+    print(f"{D}  Pick with /model <#> or /model <name>{R}")
+
+def _set_provider(m, cfg, replace, name):
+    p = name.lower()
+    if p == "ollama":
+        cfg = replace(cfg, provider="ollama", base_url="http://127.0.0.1:11434/v1", key=cfg.key or "local")
+        models, _ = _fetch_models(cfg.base_url, cfg.key)
+        _save_prefs(cfg)
+        print(f"{G}✓ Provider: ollama ({cfg.base_url}){R}")
+        _show_models(models)
+        return cfg, models
+    if p in m.PROVIDERS:
+        url, envk = m.PROVIDERS[p]
+        key = os.environ.get(envk, "") or cfg.key
+        cfg = replace(cfg, provider=p, base_url=url, key=key)
+        models, err = _fetch_models(url, key) if key else ([], "no key")
+        _save_prefs(cfg)
+        print(f"{G}✓ Provider: {p}{R}" + ("" if models else f" {D}(set /key <{envk}> to load models){R}"))
+        if models:
+            _show_models(models)
+        return cfg, models
+    print(f"{E}✗ Unknown provider {name} (options: {', '.join(m.PROVIDERS)}, ollama){R}")
+    return cfg, []
+
+def chat(m, cfg, meter, sessions, replace):
+    cfg = _load_prefs(cfg, replace)
+    models_cache = []
+    sys.stdout.write(BG + "\033[2J\033[H")
+    sys.stdout.flush()
+    _banner(cfg)
+    state, orig_say = None, m.say
+    sp = _Spinner()
+    def ui_say(text):
+        sp.clear()
+        for line in str(text).splitlines():
+            if not (line.startswith("plugin ") and " skipped: " in line):
+                print(_fmt_event(line), flush=True)
+    try:
+      while True:
+        try:
+            task = input(f"{B}{C}swades>{R} ").strip()
+        except (EOFError, KeyboardInterrupt):
+            print()
+            break
+        if not task:
+            continue
+        if task.startswith("/"):
+            cmd, *rest = task.split(None, 1)
+            arg = rest[0].strip() if rest else ""
+            if cmd in ("/exit", "/quit"):
+                break
+            if cmd == "/help":
+                print(f"{D}  /provider <name> groq, openrouter, gemini, ollama\n  /models          List & pick available models\n  /model <#|name>  Select model by number or name\n  /key <api_key>   Validate & save API key\n  /url <base_url>  Set OpenAI-compatible base URL\n  /mode <fast|strict>  Toggle fast vs plan+critic\n  /undo            Restore last checkpoint\n  /clear           Reset conversation session\n  /exit            Quit Swades{R}")
+            elif cmd == "/clear":
+                state = None
+                cfg = replace(cfg, session=uuid.uuid4().hex[:8])
+                print(f"{G}✓ New session {cfg.session}{R}")
+            elif cmd == "/undo":
+                try:
+                    print(f"{Y}↺ {m.Checkpoints(cfg).restore('')}{R}")
+                except m.AgentError as exc:
+                    print(f"{E}✗ {exc}{R}")
+            elif cmd == "/provider":
+                if not arg:
+                    print(f"{Y}Current provider: {cfg.provider} — options: {', '.join(m.PROVIDERS)}, ollama{R}")
+                else:
+                    cfg, models_cache = _set_provider(m, cfg, replace, arg)
+            elif cmd == "/models":
+                models_cache, err = _fetch_models(cfg.base_url, cfg.key)
+                if err:
+                    print(f"{E}✗ Cannot fetch models ({err}) — check /key and /url{R}")
+                else:
+                    _show_models(models_cache)
+            elif cmd == "/model":
+                if not arg:
+                    print(f"{Y}Current model: {cfg.model or '(unset)'} — use /models or /model <#|name>{R}")
+                elif arg.lower() in m.PROVIDERS or arg.lower() == "ollama":
+                    cfg, models_cache = _set_provider(m, cfg, replace, arg)
+                else:
+                    if not models_cache and cfg.key:
+                        models_cache, _ = _fetch_models(cfg.base_url, cfg.key)
+                    if arg.isdigit():
+                        idx = int(arg) - 1
+                        if 0 <= idx < len(models_cache):
+                            arg = models_cache[idx]
+                        else:
+                            print(f"{E}✗ Invalid choice #{arg} — run /models{R}"); continue
+                    elif models_cache and arg not in models_cache:
+                        print(f"{E}✗ Model '{arg}' not in {cfg.provider} models — run /models to pick{R}"); continue
+                    cfg = replace(cfg, model=arg)
+                    _save_prefs(cfg)
+                    print(f"{G}✓ Model set to {cfg.model}{R}")
+            elif cmd == "/key":
+                if not arg:
+                    print(f"{Y}Usage: /key <api_key>{R}")
+                else:
+                    models, err = _fetch_models(cfg.base_url, arg)
+                    if err.startswith("HTTP 401") or err.startswith("HTTP 403"):
+                        print(f"{E}✗ Invalid API key ({err}) — not saved{R}")
+                    elif err:
+                        print(f"{E}✗ Key check failed ({err}) — not saved{R}")
+                    else:
+                        models_cache = models
+                        cfg = replace(cfg, key=arg)
+                        _save_prefs(cfg)
+                        print(f"{G}✓ API key verified ({len(models)} models available){R}")
+                        _show_models(models)
+            elif cmd == "/url":
+                if not arg:
+                    print(f"{Y}Current URL: {cfg.base_url or '(default)'} — usage: /url <base_url>{R}")
+                else:
+                    cfg = replace(cfg, base_url=arg, provider="custom")
+                    _save_prefs(cfg)
+                    print(f"{G}✓ Base URL set to {cfg.base_url}{R}")
+            elif cmd == "/mode":
+                if arg.lower() not in ("fast", "strict"):
+                    cur = "strict" if os.environ.get("AGENT_STRICT") == "1" else "fast"
+                    print(f"{Y}Current mode: {cur} — usage: /mode <fast|strict>{R}")
+                else:
+                    os.environ["AGENT_STRICT"] = "1" if arg.lower() == "strict" else "0"
+                    print(f"{G}✓ Mode set to {arg.lower()}{R}")
+            else:
+                print(f"{E}✗ Unknown command {cmd} (try /help){R}")
+            continue
+        if not cfg.model or not cfg.key:
+            print(f"{E}✗ Set /model <name> and /key <api_key> first.{R}")
+            continue
+        m.say = ui_say
+        t0 = time.time()
+        sp.start()
+        host = m.Host(cfg).load()
+        try:
+            agent = m.ReAct(cfg, m.LLM(cfg, meter), host.build(), host, meter=meter, sessions=sessions)
+            ans = agent.run(task, state)
+            sp.stop()
+            print(_fmt_answer(ans))
+            print(f"{D}  [{time.time() - t0:.1f}s · {meter.prompt + meter.completion} tok · session {cfg.session}]{R}\n")
+            state = sessions.load(cfg.session)
+        except KeyboardInterrupt:
+            sp.stop()
+            print(f"\n{Y}⏸ Interrupted (session {cfg.session} intact — send next prompt, /undo, or /exit){R}\n")
+        except (m.Halt, m.AgentError, m.ToolError) as exc:
+            sp.stop()
+            print(f"\n{E}✗ {exc}{R}\n")
+        finally:
+            sp.stop()
+            m.say = orig_say
+            host.close()
+    finally:
+        sys.stdout.write("\033[0m")
+        sys.stdout.flush()

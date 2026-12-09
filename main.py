@@ -1091,6 +1091,9 @@ class LLM:
         choice = choices[0]
         message = choice.get("message") or {}
         blocks = []
+        think = (message.get("reasoning_content") or message.get("reasoning") or "").strip()
+        if think:
+            blocks.append({"type": "thinking", "text": think})
         if message.get("content"):
             blocks.append({"type": "text", "text": message["content"]})
         calls = list(message.get("tool_calls") or [])
@@ -2361,7 +2364,9 @@ class ReAct:
         for _ in range(self.cfg.critic_steps):
             self._trim(msgs, False)
             reply = self.llm.send(system, schemas, msgs, "critic")
-            content = self._clean(reply.get("content", [])) or [{"type": "text", "text": "(empty)"}]
+            raw_c = reply.get("content", [])
+            think = "".join(b["text"] for b in raw_c if isinstance(b, dict) and b.get("type") == "thinking").strip()
+            content = self._clean(raw_c) or [{"type": "text", "text": "(empty)"}]
             msgs.append({"role": "assistant", "content": content})
             calls = [b for b in content if b["type"] == "tool_use"]
             if not calls:
@@ -2397,7 +2402,9 @@ class ReAct:
             finally:
                 if worker:
                     worker.join(0.5)
-            content = self._clean(reply.get("content", []))
+            raw_c = reply.get("content", [])
+            think = "".join(b["text"] for b in raw_c if isinstance(b, dict) and b.get("type") == "thinking").strip()
+            content = self._clean(raw_c)
             if reply.get("stop_reason") == "max_tokens":
                 kept = [b for b in content if b["type"] == "text"] or [{"type": "text", "text": "(truncated)"}]
                 msgs.append({"role": "assistant", "content": kept})
@@ -2408,9 +2415,13 @@ class ReAct:
             msgs.append({"role": "assistant", "content": content})
             text = "".join(b["text"] for b in content if b["type"] == "text").strip()
             calls = [b for b in content if b["type"] == "tool_use"]
+            if think:
+                self._say(f"  thinking: {clip(think, 600)}")
+            if text and calls:
+                self._say(f"  thought: {clip(text, 400)}")
             if not calls:
-                if self.fast and used > 0:
-                    if last_fail and nudges < self.cfg.max_nudges:
+                if self.fast:
+                    if used > 0 and last_fail and nudges < self.cfg.max_nudges:
                         nudges += 1
                         msgs.append({"role": "user", "content": "Last command/tool failed. Fix the error and re-run to verify before finishing."})
                         continue
@@ -2583,42 +2594,18 @@ def main():
     if not inColab and admin(Config.load(llm=False)):
         return
     opts, words = parse_args([] if inColab else sys.argv[1:])
-    cfg = Config.load()
+    again = opts["continue"] if opts["continue"] is not None else (_get("AGENT_CONTINUE") or "")
+    again = "" if again.lower() in ("0", "false", "no", "off") else again
+    interactive = ("--tui" in sys.argv) or (not words and not again and not _get("AGENT_TASK") and sys.stdin.isatty() and not inColab and not opts["json"])
+    cfg = Config.load(llm=not interactive)
     cfg = replace(cfg, mode=opts["mode"] or cfg.mode, as_json=opts["json"] or cfg.as_json)
     if cfg.as_json:
         STREAM[0] = sys.stderr
     meter, sessions = Meter(), Sessions(cfg)
-    again = opts["continue"] if opts["continue"] is not None else (_get("AGENT_CONTINUE") or "")
-    again = "" if again.lower() in ("0", "false", "no", "off") else again
     state = None
-    interactive = not words and not again and not _get("AGENT_TASK") and sys.stdin.isatty() and not inColab and not cfg.as_json
     if interactive:
-        print(f"Swades Chat | model={cfg.model} root={cfg.root} (/clear, /exit)")
-        state = None
-        while True:
-            try:
-                task = prompt("swades> ").strip()
-            except (EOFError, KeyboardInterrupt):
-                print()
-                break
-            if not task:
-                continue
-            if task in ("/exit", "/quit"):
-                break
-            if task == "/clear":
-                state = None
-                cfg = replace(cfg, session=uuid.uuid4().hex[:8])
-                print("cleared session")
-                continue
-            host = Host(cfg).load()
-            try:
-                agent = ReAct(cfg, LLM(cfg, meter), host.build(), host, meter=meter, sessions=sessions)
-                print("\n" + agent.run(task, state))
-                state = sessions.load(cfg.session)
-            except (Halt, AgentError, ToolError, KeyboardInterrupt) as exc:
-                print(f"\n{exc}", file=sys.stderr)
-            finally:
-                host.close()
+        import tui
+        tui.chat(sys.modules[__name__], cfg, meter, sessions, replace)
         return
     try:
         if again:
