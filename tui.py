@@ -53,7 +53,7 @@ def _banner(cfg):
     mid = f"{BG}{C}│{W}{B}{info:<{w - 2}}{C}│{R}"
     bot = f"{BG}{C}╰{'─' * (w - 2)}╯{R}"
     print(f"\n{top}\n{mid}\n{bot}")
-    print(f"{D}  /help  /provider  /models  /model  /key  /url  /mode  /undo  /clear  /exit{R}\n")
+    print(f"{D}  /help  /browser  /jobs  /stop  /provider  /models  /model  /key  /url  /mode  /undo  /clear  /exit{R}\n")
     if not cfg.model or not cfg.key:
         print(f"{C}  ! Set /provider, /key <api_key>, and /model <#|name> first.{R}\n")
 
@@ -149,9 +149,39 @@ def _set_provider(m, cfg, replace, name):
     print(f"{E}✗ Unknown provider {name} (options: {', '.join(m.PROVIDERS)}, ollama){R}")
     return cfg, []
 
+def _start_bg_browser(m, cfg, replace, task, jobs, lock):
+    with lock:
+        jid = len(jobs) + 1
+        job = {"id": jid, "task": task, "status": "running", "result": "", "stop": threading.Event()}
+        jobs.append(job)
+    bcfg = replace(cfg, plugins=True, plugin_names=frozenset(set(cfg.plugin_names) | {"browser_mcp"}))
+
+    def worker():
+        host = m.Host(bcfg).load()
+        try:
+            b_plugin = host.plugins.get("browser_mcp")
+            if b_plugin and hasattr(b_plugin, "stop_event"):
+                b_plugin.stop_event = job["stop"]
+            agent = m.ReAct(bcfg, m.LLM(bcfg, m.Meter()), host.build(), host)
+            ans = agent.run(f"Use browser_run to complete this browser task and report the verified result: {task}")
+            job["status"] = "took_over" if job["stop"].is_set() else "done"
+            job["result"] = ans
+            print(f"\n{C}✓ [browser #{jid}] {job['status']}:{R} {ans.splitlines()[-1][:140]}\n{B}{C}swades>{R} ", end="", flush=True)
+        except Exception as exc:
+            job["status"] = "took_over" if job["stop"].is_set() else "error"
+            job["result"] = str(exc)
+            print(f"\n{E}✗ [browser #{jid}] {exc}{R}\n{B}{C}swades>{R} ", end="", flush=True)
+        finally:
+            host.close()
+
+    threading.Thread(target=worker, daemon=True).start()
+    return jid
+
+
 def chat(m, cfg, meter, sessions, replace):
     cfg = _load_prefs(cfg, replace)
     models_cache = []
+    bg_jobs, bg_lock = [], threading.Lock()
     sys.stdout.write(BG + "\033[2J\033[H")
     sys.stdout.flush()
     _banner(cfg)
@@ -177,7 +207,32 @@ def chat(m, cfg, meter, sessions, replace):
             if cmd in ("/exit", "/quit"):
                 break
             if cmd == "/help":
-                print(f"{D}  /provider <name> groq, openrouter, gemini, ollama\n  /models          List & pick available models\n  /model <#|name>  Select model by number or name\n  /key <api_key>   Validate & save API key\n  /url <base_url>  Set OpenAI-compatible base URL\n  /mode <fast|strict>  Toggle fast vs plan+critic\n  /undo            Restore last checkpoint\n  /clear           Reset conversation session\n  /exit            Quit Swades{R}")
+                print(f"{D}  /browser <task>  Run task async in browser_mcp (non-blocking)\n  /jobs            List background /browser jobs\n  /stop            Take over active /browser job (Browser: you took over)\n  /provider <name> groq, openrouter, gemini, ollama\n  /models          List & pick available models\n  /model <#|name>  Select model by number or name\n  /key <api_key>   Validate & save API key\n  /url <base_url>  Set OpenAI-compatible base URL\n  /mode <fast|strict>  Toggle fast vs plan+critic\n  /undo            Restore last checkpoint\n  /clear           Reset conversation session\n  /exit            Quit Swades{R}")
+            elif cmd == "/browser":
+                if not arg:
+                    print(f"{Y}Usage: /browser <task>{R}")
+                elif not cfg.model or not cfg.key:
+                    print(f"{E}✗ Set /model <name> and /key <api_key> first.{R}")
+                else:
+                    jid = _start_bg_browser(m, cfg, replace, arg, bg_jobs, bg_lock)
+                    print(f"{G}✓ Browser job #{jid} started in background (keep typing; /jobs or /stop){R}")
+                continue
+            elif cmd == "/jobs":
+                with bg_lock:
+                    if not bg_jobs:
+                        print(f"{D}  No background browser jobs.{R}")
+                    for j in bg_jobs:
+                        tail = j["result"].splitlines()[-1][:80] if j["result"] else ""
+                        print(f"  #{j['id']} [{j['status']}] {j['task'][:45]}" + (f" → {tail}" if tail else ""))
+            elif cmd == "/stop":
+                stopped = 0
+                with bg_lock:
+                    for j in bg_jobs:
+                        if j["status"] == "running":
+                            j["stop"].set()
+                            j["status"] = "took_over"
+                            stopped += 1
+                print(f"{Y}Browser: you took over ({stopped} job{'s' if stopped != 1 else ''} stopped){R}")
             elif cmd == "/clear":
                 state = None
                 cfg = replace(cfg, session=uuid.uuid4().hex[:8])
