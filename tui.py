@@ -42,18 +42,63 @@ def _load_prefs(cfg, replace):
 def _w():
     return max(40, min(90, shutil.get_terminal_size((80, 24)).columns))
 
+PAL = [(0, 0, 0), (92, 46, 20), (168, 92, 42), (232, 148, 88), (20, 20, 22), (72, 72, 78), (155, 155, 162), (205, 205, 212), (238, 238, 242)]
+SPRITE = [
+    "000000133330000000000000", "000322333330000000000000",
+    "000223322267800000000000", "001232122688888000000000",
+    "002321167888888700000000", "023212787778777870000000",
+    "321127877776677770000000", "211677777764477777000000",
+    "445777557764467677000000", "007886546764457677700000",
+    "007777445775457667777000", "007777545776567667678700",
+    "007777656777776667667770", "007777777777666666667770",
+    "078777777777766666656660", "077777777777666666656660",
+    "786777777776666666660000", "776677777666666666660000",
+    "776677766666666556600000", "776567666666555555660000",
+    "055066665555555556660000", "000006655555554566600000",
+    "000006766550000555000000", "000000666550000000000000",
+]
+
+def _logo():
+    out = []
+    for y in range(0, len(SPRITE), 2):
+        t, b = SPRITE[y], SPRITE[y + 1]
+        row = "".join(f"\033[38;2;{PAL[int(t[x])][0]};{PAL[int(t[x])][1]};{PAL[int(t[x])][2]};48;2;{PAL[int(b[x])][0]};{PAL[int(b[x])][1]};{PAL[int(b[x])][2]}m▀" for x in range(len(t)))
+        out.append(row + R)
+    return out
+
 def _banner(cfg):
     w = _w()
     mode = "strict" if os.environ.get("AGENT_STRICT") == "1" else "fast"
     root = str(cfg.root)
-    if len(root) > 22:
-        root = "..." + root[-19:]
-    info = f" Swades | {cfg.model or '(unset)'} ({cfg.provider}) | {mode} | {root}"[:w - 2]
-    top = f"{BG}{C}╭{'─' * (w - 2)}╮{R}"
-    mid = f"{BG}{C}│{W}{B}{info:<{w - 2}}{C}│{R}"
-    bot = f"{BG}{C}╰{'─' * (w - 2)}╯{R}"
-    print(f"\n{top}\n{mid}\n{bot}")
-    print(f"{D}  /help  /browser  /jobs  /stop  /provider  /models  /model  /key  /url  /mode  /undo  /clear  /exit{R}\n")
+    if len(root) > 28:
+        root = "..." + root[-25:]
+    logo = _logo()
+    bw = max(28, w - 28) if w >= 58 else w - 2
+    def box(title, val):
+        s = f" {title}: {val}"[:bw - 2]
+        return f"{BG}{C}│{W}{s:<{bw - 2}}{C}│{R}"
+    panel = [
+        f"{BG}{C}╭{'─' * (bw - 2)}╮{R}",
+        f"{BG}{C}│{W}{B}{' Swades AI':<{bw - 2}}{C}│{R}",
+        f"{BG}{C}├{'─' * (bw - 2)}┤{R}",
+        box("Model   ", cfg.model or "(unset)"),
+        box("Provider", cfg.provider),
+        box("Mode    ", mode),
+        box("Root    ", root),
+        f"{BG}{C}╰{'─' * (bw - 2)}╯{R}",
+    ]
+    print()
+    if w >= 58:
+        pad = (len(logo) - len(panel)) // 2
+        for i, row in enumerate(logo):
+            right = panel[i - pad] if 0 <= i - pad < len(panel) else ""
+            print(f" {row}  {right}")
+    else:
+        for row in logo:
+            print(f"  {row}")
+        for line in panel:
+            print(f" {line}")
+    print(f"\n{D}  /help  /browser  /jobs  /stop  /provider  /models  /model  /key  /url  /mode  /undo  /clear  /exit{R}\n")
     if not cfg.model or not cfg.key:
         print(f"{C}  ! Set /provider, /key <api_key>, and /model <#|name> first.{R}\n")
 
