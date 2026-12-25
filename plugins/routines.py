@@ -1,0 +1,55 @@
+import json
+import os
+from pathlib import Path
+
+from engine.routines import RoutineError, RoutineStore
+from engine.workspaces import WorkspaceError, WorkspaceStore
+
+VERSION = "1.0"
+
+PROMPT = (
+    "Use schedule_routine when the user asks to schedule, automate, repeat, or run a check on a timer or cron "
+    "(for example 'every morning at 8am' -> trigger_type='cron', cron='0 8 * * *'; 'every 5 minutes' -> trigger_type='interval', interval_sec='300')."
+)
+
+
+def setup(api):
+    def schedule_routine(a):
+        eh = os.environ.get("SWADES_ENGINE_HOME") or ""
+        oid = os.environ.get("SWADES_OWNER_ID") or "default"
+        wid = os.environ.get("SWADES_WORKSPACE_ID") or ""
+        if not eh or not wid:
+            raise api.ToolError("routine scheduling requires unified engine workspace context")
+        ws_store = WorkspaceStore(Path(__file__).resolve().parent.parent, engine_home=eh)
+        rt_store = RoutineStore(ws_store, runner=None)
+        tt = str(a.get("trigger_type") or "cron").strip().lower()
+        payload = {
+            "name": str(a.get("name") or "Scheduled Check").strip(),
+            "trigger_type": tt,
+            "prompt": str(a["prompt"]).strip(),
+        }
+        if tt == "cron":
+            payload["cron"] = str(a.get("schedule") or "0 8 * * *").strip()
+        elif tt == "interval":
+            try:
+                payload["interval_sec"] = int(str(a.get("schedule") or "300").strip())
+            except ValueError:
+                raise api.ToolError("interval schedule must be integer seconds")
+        try:
+            rec = rt_store.create(oid, wid, payload)
+        except (RoutineError, WorkspaceError) as exc:
+            raise api.ToolError(exc.message)
+        return json.dumps({"ok": True, "id": rec["id"], "trigger_type": rec["trigger_type"], "next_run_at": rec.get("next_run_at")})
+
+    api.tool(
+        "schedule_routine",
+        "Create an always-on scheduled routine for the current workspace.",
+        {
+            "name": api.need(),
+            "trigger_type": api.need(),
+            "schedule": api.need(),
+            "prompt": api.need(),
+        },
+        schedule_routine,
+    )
+    api.prompt(PROMPT)

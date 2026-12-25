@@ -61,18 +61,18 @@ def resolve_profile(prompt, requested_profile, workspace, installed_plugins, req
         prof = req
 
     if prof == "code":
-        raw = ["codeact", "notes", "mcp", "connectors"]
-        cap = 5
+        raw = ["codeact", "notes", "mcp", "connectors", "routines"]
+        cap = 6
     elif prof == "bot":
-        raw = ["codeact", "browser", "mail", "rest", "notes", "mcp", "connectors"]
-        cap = 10
+        raw = ["codeact", "browser", "mail", "rest", "notes", "mcp", "connectors", "routines"]
+        cap = 11
     elif prof == "hybrid":
         if requested_plugins:
             raw = [p for p in requested_plugins if p in installed][:12]
             if "codeact" in installed and "codeact" not in raw and len(raw) < 12:
                 raw.insert(0, "codeact")
         else:
-            raw = ["codeact", "notes", "mcp", "connectors", "mail", "browser"]
+            raw = ["codeact", "notes", "mcp", "connectors", "mail", "browser", "routines"]
         cap = 12
     else:
         raise ValueError(f"unsupported profile: {prof}")
