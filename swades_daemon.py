@@ -748,6 +748,10 @@ class H(BaseHTTPRequestHandler):
             return
         parsed = urllib.parse.urlsplit(self.path)
         path = parsed.path
+        if path in ("/", "/client", "/client/index.html"):
+            cf = os.path.join(BASE_DIR, "client", "index.html")
+            if os.path.isfile(cf):
+                return self._send(200, "text/html; charset=utf-8", open(cf, "r", encoding="utf-8").read())
         if path == "/api/models":
             models = {DEF_MODEL, CUA_MODEL}
             with db() as c:
