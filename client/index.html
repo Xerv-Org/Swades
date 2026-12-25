@@ -1142,7 +1142,7 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
       const left = el("div", "row");
       const isOk = c.status === "connected" || c.status === "ready";
       left.append(icon("plug", 14), el("b", "", c.name || c.id), el("span", "dot " + (isOk ? "ok" : "")));
-      top.append(left, el("span", "art-sub", isOk ? "Connected" : (c.category || c.transport)));
+      top.append(left, el("span", "art-sub", isOk ? (c.auth_type === "none" ? "Ready (No auth)" : "Connected") : (c.category || c.transport)));
       const sub = el("div", "art-sub", `${c.transport} • ${c.auth_type} • ${c.tools} tools`);
       const errEl = el("div", "art-sub hidden", ""); errEl.style.color = "#fca5a5";
       const acts = el("div", "actions");
@@ -1169,10 +1169,14 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
           } catch (e) { errEl.textContent = e.message; errEl.classList.remove("hidden"); }
         };
         kRow.append(kIn, kSave);
-        const tog = el("button", "sm", "Set Key");
+        const tog = el("button", isOk ? "sm" : "primary sm", isOk ? "Update Key" : "Connect");
         tog.onclick = () => { kRow.classList.toggle("hidden"); kIn.focus(); };
         acts.append(tog);
         card.append(top, sub, acts, kRow, errEl);
+      } else if (c.auth_type === "none") {
+        const b = el("span", "art-pill", "Active • Zero-Auth");
+        b.style.borderColor = "rgba(34,197,94,.4)"; b.style.color = "#86efac";
+        acts.appendChild(b);
       }
       if (c.status === "connected" || c.auth_required) {
         const dis = el("button", "danger sm", "Disconnect");
