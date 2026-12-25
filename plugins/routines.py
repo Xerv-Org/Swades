@@ -8,11 +8,12 @@ from engine.workspaces import WorkspaceError, WorkspaceStore
 VERSION = "1.0"
 
 PROMPT = (
-    "When the user asks to schedule, automate, repeat, or run any task later or on a timer/cron "
-    "(for example 'every morning at 8am' -> trigger_type='cron', schedule='0 8 * * *'; "
+    "NEVER use time.sleep() or shell sleep for delays, timers, or reminders. "
+    "Whenever the user asks to run, check, or type something after a delay, in N seconds/minutes, or on a recurring schedule "
+    "(e.g. 'every morning at 8am' -> trigger_type='cron', schedule='0 8 * * *'; "
     "'every 5 minutes' -> trigger_type='interval', schedule='300'; "
-    "'after 30s ...' -> trigger_type='interval', schedule='30'), call schedule_routine directly right now "
-    "instead of sleeping in python/shell. Never tell the user to run schedule_routine manually."
+    "'after 30s ...' -> trigger_type='interval', schedule='30'), ALWAYS call schedule_routine directly right now. "
+    "Never tell the user to run schedule_routine manually."
 )
 
 
@@ -62,7 +63,7 @@ def setup(api):
     )
     api.tool(
         "schedule_routine",
-        "Create an always-on scheduled routine for the current workspace.",
+        "Schedule a task to run after a delay or on a recurring interval/cron (always use instead of time.sleep or shell sleep).",
         {
             "name": api.need(),
             "trigger_type": api.need(),
