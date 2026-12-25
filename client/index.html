@@ -47,6 +47,10 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
 .proj-file:hover{background:var(--bg-hover);color:var(--text-primary)}
 .proj-file.active{background:var(--bg-surface);color:var(--text-primary)}
 .proj-view{min-width:0;overflow-y:auto}
+.conn-tabs{display:flex;gap:6px;flex-wrap:wrap}
+.conn-tab{min-height:30px;padding:4px 10px;border-radius:999px;font-size:12px;background:var(--bg-surface);border:1px solid var(--border-hairline);color:var(--text-secondary)}
+.conn-tab.active{background:#ffffff;color:#000000;border-color:#ffffff}
+.conn-badge-dot{position:absolute;top:4px;right:4px;width:6px;height:6px;border-radius:50%;background:var(--accent-copper);box-shadow:0 0 6px var(--accent-copper)}
 @media (max-width:767px){.proj-split{grid-template-columns:1fr}}
 .sidebar,.drawer{background:var(--bg-sidebar);border-right:1px solid var(--border-hairline);display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden}
 .drawer{border-right:0;border-left:1px solid var(--border-hairline)}
@@ -141,6 +145,7 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
         <span id="healthDot" class="dot" title="Engine status"></span>
       </div>
       <div class="row">
+        <button class="ghost icon" id="sideConnectorsBtn" type="button" title="Connectors" aria-label="Connectors" style="position:relative"><span class="conn-badge-dot hidden" id="sideConnDot"></span></button>
         <button class="ghost icon" id="settingsBtn" type="button" title="Settings" aria-label="Settings"></button>
         <button class="ghost icon mob-only" id="closeSidebarBtn" type="button" aria-label="Close sidebar"></button>
       </div>
@@ -165,6 +170,7 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
 
     <section class="scroll" id="scroller">
       <div class="canvas" id="feed"></div>
+      <div class="canvas" id="hitlFeed" style="flex:0;padding-top:4px"></div>
     </section>
 
     <footer class="comp-wrap">
@@ -174,6 +180,7 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
           <div class="row">
             <button class="deck-btn" id="planToggleBtn" type="button" title="Plan mode (approve before acting)" aria-label="Plan mode"></button>
             <button class="deck-btn" id="routinesBtn" type="button" title="Always-on routines" aria-label="Routines"></button>
+            <button class="deck-btn" id="connectorsBtn" type="button" title="Connectors" aria-label="Connectors" style="position:relative"><span class="conn-badge-dot hidden" id="deckConnDot"></span></button>
             <button class="deck-btn hidden" id="diffBtn" type="button" title="View workspace diff" aria-label="View diff"></button>
           </div>
           <button class="send-btn" id="sendBtn" type="button" title="Send" aria-label="Send"></button>
@@ -262,6 +269,7 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
     file: "M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6",
     download: "M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3",
     code: "M16 18l6-6-6-6M8 6l-6 6 6 6",
+    plug: "M12 22v-5M9 8V2M15 8V2M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8h12z",
   };
 
   function icon(name, size = 16) {
@@ -294,6 +302,10 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
     openLogs: {},
     openDetails: {},
     blobUrl: null,
+    connectors: [],
+    approvals: [],
+    connFilter: "all",
+    connSearch: "",
   };
 
   function el(tag, cls, text) {
@@ -307,9 +319,11 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
   $("closeSidebarBtn").appendChild(icon("x", 16));
   $("newWsBtn").append(icon("plus", 15), el("span", "", "New Space"));
   $("sideToggleBtn").appendChild(icon("sidebar", 16));
+  $("sideConnectorsBtn").appendChild(icon("plug", 16));
   $("filesBtn").appendChild(icon("folder", 16));
   $("planToggleBtn").appendChild(icon("shield", 15));
   $("routinesBtn").appendChild(icon("clock", 15));
+  $("connectorsBtn").appendChild(icon("plug", 15));
   $("diffBtn").appendChild(icon("branch", 15));
   $("closeDrawerBtn").appendChild(icon("x", 16));
 
@@ -1037,6 +1051,134 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
     } catch (e) { body.textContent = e.message; }
   }
 
+  const POPULAR_CONNS = new Set(["netuark", "google_workspace", "github", "notion", "linear", "slack", "memory", "fetch"]);
+
+  async function pollApprovals() {
+    try {
+      const r = await api("/api/approvals");
+      const list = r.approvals || [];
+      const sig = JSON.stringify(list.map((a) => a.action_id));
+      const has = list.length > 0;
+      $("sideConnDot").classList.toggle("hidden", !has);
+      $("deckConnDot").classList.toggle("hidden", !has);
+      if (sig !== JSON.stringify(state.approvals.map((a) => a.action_id))) {
+        state.approvals = list;
+        renderApprovals();
+      }
+    } catch {}
+  }
+
+  function renderApprovals() {
+    const box = $("hitlFeed");
+    box.textContent = "";
+    for (const a of state.approvals) {
+      const card = el("div", "card");
+      const top = el("div", "row"); top.style.justifyContent = "space-between";
+      top.append(el("b", "", `Action Approval: ${a.connector} • ${a.tool}`), el("span", "art-pill", a.kind || "write"));
+      const det = document.createElement("details");
+      const sum = el("summary", "", "Parameters"); sum.style.cursor = "pointer"; sum.style.fontSize = "12px"; sum.style.color = "var(--text-secondary)";
+      det.append(sum, el("pre", "log-pre", JSON.stringify(a.arguments || {}, null, 2)));
+      const acts = el("div", "actions");
+      const okBtn = el("button", "primary sm", "Approve");
+      okBtn.onclick = async () => {
+        await api(`/api/approvals/${encodeURIComponent(a.action_id)}/resolve`, { method: "POST", body: JSON.stringify({ decision: "approve" }) });
+        pollApprovals();
+      };
+      const denyBtn = el("button", "ghost sm", "Deny");
+      denyBtn.onclick = async () => {
+        await api(`/api/approvals/${encodeURIComponent(a.action_id)}/resolve`, { method: "POST", body: JSON.stringify({ decision: "reject" }) });
+        pollApprovals();
+      };
+      acts.append(okBtn, denyBtn);
+      card.append(top, det, acts);
+      box.appendChild(card);
+    }
+  }
+
+  async function openConnectors() {
+    setDrawerMode("drawer-open", "Connectors");
+    state.drawerTab = "connectors";
+    const body = $("drawerBody");
+    body.textContent = "Loading…";
+    try {
+      const r = await api("/api/connectors?user=default");
+      state.connectors = r.connectors || [];
+      renderConnectorsDrawer();
+    } catch (e) { body.textContent = e.message; }
+  }
+
+  function renderConnectorsDrawer() {
+    const body = $("drawerBody");
+    body.textContent = "";
+    const search = el("input"); search.placeholder = `Search ${state.connectors.length} apps…`; search.value = state.connSearch;
+    search.oninput = () => { state.connSearch = search.value; renderConnCards(list); };
+    const tabs = el("div", "conn-tabs");
+    for (const [k, label] of [["all", "All"], ["connected", "Connected"], ["popular", "Popular"]]) {
+      const tb = el("button", "conn-tab" + (state.connFilter === k ? " active" : ""), label);
+      tb.type = "button";
+      tb.onclick = () => { state.connFilter = k; renderConnectorsDrawer(); };
+      tabs.appendChild(tb);
+    }
+    const list = el("div", ""); list.style.display = "flex"; list.style.flexDirection = "column"; list.style.gap = "8px";
+    body.append(search, tabs, list);
+    renderConnCards(list);
+  }
+
+  function renderConnCards(list) {
+    list.textContent = "";
+    const q = state.connSearch.trim().toLowerCase();
+    const items = state.connectors.filter((c) => {
+      const isOk = c.status === "connected" || c.status === "ready";
+      if (state.connFilter === "connected" && !isOk) return false;
+      if (state.connFilter === "popular" && !POPULAR_CONNS.has(c.id)) return false;
+      if (q && !(`${c.name || ""} ${c.id} ${c.category || ""}`.toLowerCase().includes(q))) return false;
+      return true;
+    });
+    if (!items.length) { list.appendChild(el("div", "", "No matching connectors.")); return; }
+    for (const c of items) {
+      const card = el("div", "card");
+      const top = el("div", "row"); top.style.justifyContent = "space-between";
+      const left = el("div", "row");
+      const isOk = c.status === "connected" || c.status === "ready";
+      left.append(icon("plug", 14), el("b", "", c.name || c.id), el("span", "dot " + (isOk ? "ok" : "")));
+      top.append(left, el("span", "art-sub", isOk ? "Connected" : (c.category || c.transport)));
+      const sub = el("div", "art-sub", `${c.transport} • ${c.auth_type} • ${c.tools} tools`);
+      const acts = el("div", "actions");
+      if (c.auth_type === "oauth2" || c.auth_type === "oauth2_pkce") {
+        const b = el("button", "primary sm", c.status === "connected" ? "Reconnect" : "Connect");
+        b.onclick = async () => {
+          const r = await api(`/api/connectors/${encodeURIComponent(c.id)}/auth/start`, { method: "POST", body: JSON.stringify({ user: "default" }) });
+          if (r.authorize_url) window.open(r.authorize_url, "_blank", "noopener,noreferrer");
+        };
+        acts.appendChild(b);
+      } else if (c.auth_type === "api_key") {
+        const kRow = el("div", "row hidden"); kRow.style.width = "100%";
+        const kIn = el("input"); kIn.type = "password"; kIn.placeholder = "Paste key"; kIn.style.flex = "1"; kIn.style.minHeight = "34px";
+        const kSave = el("button", "primary sm", "Save");
+        kSave.onclick = async () => {
+          if (!kIn.value.trim()) return;
+          await api(`/api/connectors/${encodeURIComponent(c.id)}/key`, { method: "POST", body: JSON.stringify({ user: "default", api_key: kIn.value.trim() }) });
+          openConnectors();
+        };
+        kRow.append(kIn, kSave);
+        const tog = el("button", "sm", "Set Key");
+        tog.onclick = () => { kRow.classList.toggle("hidden"); kIn.focus(); };
+        acts.append(tog);
+        card.append(top, sub, acts, kRow);
+      }
+      if (c.status === "connected" || c.auth_required) {
+        const dis = el("button", "danger sm", "Disconnect");
+        dis.onclick = async () => {
+          await api(`/api/connectors/${encodeURIComponent(c.id)}/disconnect?user=default`, { method: "DELETE" });
+          openConnectors();
+        };
+        acts.appendChild(dis);
+      }
+      if (c.auth_type !== "api_key") card.append(top, sub, acts);
+      list.appendChild(card);
+    }
+  }
+
   async function openDiff() {
     if (!state.curWs) return;
     setDrawerMode("drawer-open", "Workspace Changes");
@@ -1125,6 +1267,8 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
   };
   $("diffBtn").onclick = openDiff;
   $("routinesBtn").onclick = openRoutines;
+  $("connectorsBtn").onclick = openConnectors;
+  $("sideConnectorsBtn").onclick = () => { $("sidebar").classList.remove("mob-open"); openConnectors(); };
   $("sendBtn").onclick = submitPrompt;
   $("promptInput").addEventListener("input", () => {
     const t = $("promptInput"); t.style.height = "auto"; t.style.height = Math.min(160, t.scrollHeight) + "px";
@@ -1196,7 +1340,9 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
   if (!state.token) openWelcome();
   pollHealth();
   loadWorkspaces();
+  pollApprovals();
   setInterval(pollHealth, 10000);
+  setInterval(pollApprovals, 2500);
 })();
 </script>
 </body>
