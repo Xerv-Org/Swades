@@ -210,6 +210,7 @@ class RunManager:
         env["AGENT_PLUGINS"] = ",".join(prof_info["plugins"])
         env["AGENT_PLUGIN_TOOLS"] = str(prof_info["plugin_tools"])
         env["SWADES_APPROVALS_FILE"] = str(self.workspaces.engine_home / "approvals.json")
+        env["SWADES_VAULT_HOME"] = os.environ.get("SWADES_VAULT_HOME", str(Path.home() / ".react-agent"))
         env["SWADES_ENGINE_HOME"] = str(self.workspaces.engine_home)
         env["SWADES_OWNER_ID"] = ws["owner_id"]
         env["SWADES_WORKSPACE_ID"] = ws["id"]

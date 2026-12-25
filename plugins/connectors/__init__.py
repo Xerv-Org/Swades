@@ -1,4 +1,5 @@
 import json
+import os
 from pathlib import Path
 
 from plugins.connectors.hitl import ApprovalQueue
@@ -32,7 +33,7 @@ def _load_extra_specs(api):
 def setup(api):
     specs = default_presets(getattr(api.cfg, "root", "."))
     specs.update(_load_extra_specs(api))
-    home = Path(getattr(api.cfg, "home", api.data))
+    home = Path(os.environ.get("SWADES_VAULT_HOME") or getattr(api.cfg, "home", api.data))
     vault = TokenVault(home)
     hitl = ApprovalQueue()
     mgr = ConnectorManager(specs=specs, vault=vault, hitl=hitl, env_fn=api.env)

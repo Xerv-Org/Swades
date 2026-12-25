@@ -586,6 +586,7 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
     if (ws.active_run_id) { $("feed").textContent = ""; attachRun(ws.active_run_id); }
     else renderEmptyState();
     if (state.drawerTab === "routines") openRoutines();
+    else if (state.drawerTab && state.drawerTab !== "connectors") closeDrawer();
   }
 
   function renderRunTurn(run) {
