@@ -188,7 +188,7 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
         <div class="deck-bar">
           <div class="row">
             <button class="deck-btn" id="planToggleBtn" type="button" title="Plan mode (approve before acting)" aria-label="Plan mode"></button>
-            <button class="deck-btn" id="routinesBtn" type="button" title="Always-on routines" aria-label="Routines"></button>
+            <button class="deck-btn" id="routinesBtn" type="button" title="Always-on routines" aria-label="Routines" style="position:relative"><span class="conn-badge-dot hidden" id="deckRtDot"></span></button>
             <button class="deck-btn" id="connectorsBtn" type="button" title="Connectors" aria-label="Connectors" style="position:relative"><span class="conn-badge-dot hidden" id="deckConnDot"></span></button>
             <button class="deck-btn hidden" id="diffBtn" type="button" title="View workspace diff" aria-label="View diff"></button>
           </div>
@@ -619,6 +619,18 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
     else renderEmptyState();
     if (state.drawerTab === "routines") openRoutines();
     else if (state.drawerTab && state.drawerTab !== "connectors") closeDrawer();
+    refreshRoutineBadge();
+  }
+
+  async function refreshRoutineBadge() {
+    if (!state.curWs) return;
+    try {
+      const res = await api(`/v1/workspaces/${encodeURIComponent(state.curWs.id)}/routines`);
+      const active = (res.routines || []).filter((r) => r.enabled).length;
+      const dot = $("deckRtDot");
+      if (dot) dot.classList.toggle("hidden", active === 0);
+      $("routinesBtn").title = active ? `Always-on routines (${active} active)` : "Always-on routines";
+    } catch {}
   }
 
   function renderRunTurn(run) {
@@ -714,6 +726,12 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
         setTimeout(() => { cp.textContent = ""; cp.style.color = ""; cp.append(icon("copy", 13), el("span", "", "Copy")); }, 1500);
       };
       acts.appendChild(cp);
+    }
+    if ((run.logs || []).some((l) => l.includes("schedule_routine") && l.includes('"ok": true'))) {
+      const vr = el("button", "ghost sm", ""); vr.type = "button";
+      vr.append(icon("clock", 13), el("span", "", "View Routine"));
+      vr.onclick = openRoutines;
+      acts.appendChild(vr);
     }
     if (run.diff_summary && run.diff_summary.diff) {
       const vc = el("button", "ghost sm", ""); vc.type = "button";
@@ -814,6 +832,8 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
     state.activeRunId = "";
     updateSendBtn(false);
     pollApprovals();
+    refreshRoutineBadge();
+    if (state.drawerTab === "routines") openRoutines();
     loadWorkspaces();
   }
 
@@ -1349,6 +1369,7 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
       c.appendChild(acts);
       box.appendChild(c);
     }
+    refreshRoutineBadge();
   }
 
   $("sideToggleBtn").onclick = () => {
