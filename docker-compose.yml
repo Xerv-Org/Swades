@@ -1,0 +1,36 @@
+services:
+  swades-engine:
+    build: .
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      SWADES_BIND_HOST: "0.0.0.0"
+      SWADES_PORT: "6081"
+      SWADES_CLOUD_MODE: "1"
+      SWADES_ENGINE_HOME: "/data/engine"
+      SWADES_WORKSPACES_DIR: "/data/workspaces"
+      SWADES_STATE_DIR: "/data/state"
+      SWADES_VAULT_HOME: "/data/engine/vault"
+      SWADES_DAEMON_DB: "/data/engine/daemon.db"
+      SWADES_MAX_CONCURRENT_RUNS: "4"
+      HOME: "/data/engine"
+    ports:
+      - "${SWADES_HOST_BIND:-127.0.0.1}:6081:6081"
+    volumes:
+      - swades_data:/data
+      # Dev override: mount local source read-only instead of baked image
+      # - .:/opt/swades:ro
+    read_only: true
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,size=512m
+    cap_drop:
+      - ALL
+    security_opt:
+      - seccomp:unconfined
+      - apparmor:unconfined
+    pids_limit: 256
+    mem_limit: 2g
+
+volumes:
+  swades_data:

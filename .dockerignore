@@ -1,0 +1,15 @@
+.git
+.gitignore
+__pycache__
+*.pyc
+*.pyo
+.env
+.env.*
+!.env.docker.example
+!.env.example
+vault.key
+tests/
+*.pdf
+*.db
+.venv
+.global_venv

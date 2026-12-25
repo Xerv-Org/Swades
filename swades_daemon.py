@@ -1,5 +1,10 @@
 import json, os, re, signal, sqlite3, subprocess, threading, time, urllib.error, urllib.parse, urllib.request, uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from engine.api import EngineAPI
+from engine.auth import validate_startup_security
+from engine.routines import RoutineScheduler, RoutineStore
+from engine.runner import RunManager, validate_cloud_sandbox
+from engine.workspaces import WorkspaceStore
 from plugins.connectors.hitl import ApprovalQueue
 from plugins.connectors.manager import ConnectorManager
 from plugins.connectors.presets import default_presets
@@ -21,6 +26,7 @@ CUA_MODEL = os.environ.get("SWADES_CUA_MODEL", DEF_MODEL)
 BASE_URL = os.environ.get("AGENT_BASE_URL", "http://127.0.0.1:11434/v1")
 API_KEY = os.environ.get("AGENT_API_KEY", "local")
 PORT = int(os.environ.get("SWADES_PORT", "6081"))
+BIND_HOST = os.environ.get("SWADES_BIND_HOST", "127.0.0.1")
 os.makedirs(WORK, exist_ok=True)
 LOCK = threading.Lock()
 ACTIVE = {}
@@ -28,6 +34,23 @@ VAULT_HOME = os.environ.get("SWADES_VAULT_HOME", os.path.expanduser("~/.react-ag
 VAULT = None
 HITL = ApprovalQueue()
 CONNECTORS = None
+WORKSPACES = None
+RUNNER = None
+ROUTINES = None
+ROUTINE_SCHEDULER = None
+ENGINE_API = None
+
+
+def get_engine():
+    global WORKSPACES, RUNNER, ROUTINES, ROUTINE_SCHEDULER, ENGINE_API
+    if ENGINE_API is None:
+        WORKSPACES = WorkspaceStore(BASE_DIR)
+        RUNNER = RunManager(WORKSPACES, hitl=HITL, main_script=os.path.join(BASE_DIR, "main.py"), plugin_dir=os.path.join(BASE_DIR, "plugins"))
+        HITL.on_event = RUNNER.emit_hitl_event
+        ROUTINES = RoutineStore(WORKSPACES, RUNNER)
+        ROUTINE_SCHEDULER = RoutineScheduler(ROUTINES)
+        ENGINE_API = EngineAPI(WORKSPACES, RUNNER, routines=ROUTINES)
+    return ENGINE_API
 
 
 def get_connectors():
@@ -712,7 +735,17 @@ class H(BaseHTTPRequestHandler):
     def _send(self, code, ct, b):
         self.send_response(code); self.send_header("Content-Type", ct); self.end_headers()
         self.wfile.write(b.encode() if isinstance(b, str) else b)
+    def do_OPTIONS(self):
+        if get_engine().handle(self, "OPTIONS", self.path):
+            return
+        self.send_response(204); self.end_headers()
+    def do_PATCH(self):
+        if get_engine().handle(self, "PATCH", self.path):
+            return
+        self._send(404, "application/json", "{\"error\":\"not found\"}")
     def do_GET(self):
+        if get_engine().handle(self, "GET", self.path):
+            return
         parsed = urllib.parse.urlsplit(self.path)
         path = parsed.path
         if path == "/api/models":
@@ -796,6 +829,8 @@ class H(BaseHTTPRequestHandler):
             return self._send(200, "application/json", json.dumps(data))
         return self._send(200, "text/html; charset=utf-8", HTML)
     def do_DELETE(self):
+        if get_engine().handle(self, "DELETE", self.path):
+            return
         parsed = urllib.parse.urlsplit(self.path)
         path = parsed.path
         m_dis = re.fullmatch(r"/api/connectors/([^/]+)/disconnect", path)
@@ -820,6 +855,8 @@ class H(BaseHTTPRequestHandler):
         return self._send(404, "application/json", "{\"error\":\"not found\"}")
 
     def do_POST(self):
+        if get_engine().handle(self, "POST", self.path):
+            return
         path = urllib.parse.urlsplit(self.path).path
         n = int(self.headers.get("Content-Length", 0))
         d = json.loads(self.rfile.read(n) or b"{}")
@@ -891,9 +928,14 @@ class H(BaseHTTPRequestHandler):
         return self._send(200, "application/json", json.dumps({"job_id": jid}))
 
 def serve():
+    validate_startup_security(BIND_HOST)
+    validate_cloud_sandbox()
     init_db()
+    get_engine()
+    RUNNER.recover_on_startup()
+    ROUTINE_SCHEDULER.start()
     threading.Thread(target=scheduler, daemon=True).start()
-    ThreadingHTTPServer(("127.0.0.1", PORT), H).serve_forever()
+    ThreadingHTTPServer((BIND_HOST, PORT), H).serve_forever()
 
 if __name__ == "__main__":
     serve()

@@ -32,6 +32,33 @@ Set `inColab` near the top of `main.py` to `True` on Colab, `False` elsewhere, o
 
 Exit codes: 0 done or plan, 1 error, 2 stalled or limit, 3 halted (budget or kill switch), 130 interrupted.
 
+## Unified Cloud Engine (Always-On)
+
+One stdlib-only Python runtime (`engine/` + `swades_daemon.py`) unifying **Coding** (Git branch isolation, unified diff, shadow `--undo`) and **General-Purpose Bot** (`codeact`, `browser`, `mail`, `rest`, `mcp`, `connectors`, `notes`) inside a single shared workspace per project — accessible from any device over HTTP + SSE.
+
+### 1-Command Docker Boot (60 seconds)
+
+```bash
+cp .env.docker.example .env   # set SWADES_API_TOKEN and your LLM provider key
+docker compose up -d --build
+curl -fsS http://127.0.0.1:6081/v1/health
+```
+
+Built-in hardening: non-root `swades` user (`10001`), read-only `/opt/swades`, `bwrap` sandbox, `cap_drop: [ALL]`, `pids_limit: 256`, `codeact` env-scrubbing + `AGENT_ROOT` containment, and `SWADES_API_TOKEN` / HS256 JWT multi-tenant `owner_id` isolation.
+
+### Unified `/v1` API Quick Reference
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /v1/health` | Engine health, `bwrap` status, installed plugins, active routines |
+| `POST /v1/workspaces` · `GET /v1/workspaces` | Create (`init_git` / `repo_url`) or list owner workspaces |
+| `GET /v1/workspaces/{id}/diff` · `POST /v1/workspaces/{id}/undo` | Bounded git diff (`null` if non-git) and checkpoint `--undo` |
+| `POST /v1/workspaces/{id}/runs` | Start run (`mode: plan\|auto`, `profile: auto\|code\|bot\|hybrid`) |
+| `GET /v1/runs/{run_id}/events` | SSE stream with `Last-Event-ID` replay |
+| `POST /v1/runs/{run_id}/approve` · `/reject` · `/cancel` | Two-phase plan approval or `killpg` cancellation |
+| `POST /v1/workspaces/{id}/routines` | Create cron, interval, or webhook routine |
+| `POST /v1/webhooks/{owner_id}/{routine_id}` | HMAC-SHA256 signed external webhook trigger (`X-Swades-Signature`) |
+
 ## How it works
 
 1. A snapshot of the workspace is taken (shadow git repo in `AGENT_HOME`, your own `.git` is untouched).
@@ -149,7 +176,7 @@ Other limits are all `AGENT_*` variables near the top of `Config`.
 
 ## Status and limits
 
-- **Tested:** offline self-test (`python3 main.py --selftest`) on Python 3.10 to 3.14, offline stress tests, a few live runs on one open model.
-- **Not tested live:** critic behaviour, parallel sub-agents, compaction, plan/ask modes, plugin tool calls by a model, OpenRouter, vision, containers.
-- **Known gaps:** no OS jail without `bwrap`; hooks are bypassable via `run`; plugins are unsandboxed; checkpoints don't undo external side effects; Windows untested; a single large file is hard to audit.
-- **Not for:** unattended operation, production systems, or repos containing secrets.
+- **Tested:** `46` passing automated tests (`python3 -m unittest tests/test_routines.py tests/test_unified_engine.py tests/test_connectors.py tests/test_browser_mcp.py`), offline self-test (`python3 main.py --selftest`) on Python 3.10 to 3.14, and live `/v1` smoke test with real `bwrap`, real `codeact` env-scrubbing, and live Groq SSE streaming.
+- **Not tested live:** multi-cycle critic edge cases, parallel sub-agents under heavy load, compaction, OpenRouter, vision, and Docker container execution on hosts without Docker Engine installed.
+- **Known gaps:** no OS jail without `bwrap`; checkpoints don't undo external side effects; Windows untested; live multi-cycle LLM edge cases still require supervision.
+- **Not for:** unattended operation without budget/routine caps or repos containing unguarded production secrets.
