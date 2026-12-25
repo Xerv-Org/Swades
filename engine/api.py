@@ -233,7 +233,11 @@ class EngineAPI:
                     self._json(handler, 200, self.runner.get_run(owner_id, rid))
                     return True
                 if method == "GET" and r_act == "events":
-                    since = handler.headers.get("Last-Event-ID") or (qs.get("since") or ["0"])[0]
+                    raw_since = handler.headers.get("Last-Event-ID") or (qs.get("since") or ["0"])[0]
+                    try:
+                        since_id = max(0, int(raw_since))
+                    except (TypeError, ValueError):
+                        since_id = 0
                     self.runner.get_run(owner_id, rid)
                     handler.send_response(200)
                     handler.send_header("Content-Type", "text/event-stream")
@@ -243,7 +247,7 @@ class EngineAPI:
                     handler.end_headers()
                     handler.close_connection = True
                     try:
-                        self.runner.stream_events(owner_id, rid, int(since or 0), handler.wfile)
+                        self.runner.stream_events(owner_id, rid, since_id, handler.wfile)
                     except (BrokenPipeError, ConnectionResetError):
                         pass
                     return True

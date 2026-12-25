@@ -903,8 +903,11 @@ class H(BaseHTTPRequestHandler):
             owner = self._require_auth()
             if owner is None:
                 return
-        n = int(self.headers.get("Content-Length", 0))
-        d = json.loads(self.rfile.read(n) or b"{}")
+        n = int(self.headers.get("Content-Length") or 0)
+        try:
+            d = json.loads(self.rfile.read(n) or b"{}")
+        except ValueError:
+            return self._send(400, "application/json", "{\"error\":\"invalid json\"}")
         m_key = re.fullmatch(r"/api/connectors/([^/]+)/key", path)
         if m_key:
             cid = m_key.group(1)
