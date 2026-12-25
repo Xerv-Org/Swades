@@ -210,6 +210,10 @@ class EngineAPI:
                 if method == "POST" and act == "resume":
                     self._json(handler, 200, self.runner.admin_cmd(owner_id, wid, "--resume"))
                     return True
+                if method == "GET" and act == "runs":
+                    lim = min(200, max(1, int((qs.get("limit") or ["50"])[0])))
+                    self._json(handler, 200, {"runs": self.runner.list_runs(owner_id, wid, limit=lim)})
+                    return True
                 if method == "POST" and act == "runs":
                     d = self._read_json(handler)
                     run = self.runner.start_run(

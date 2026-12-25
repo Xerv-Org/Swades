@@ -51,6 +51,13 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
 .conn-tab{min-height:30px;padding:4px 10px;border-radius:999px;font-size:12px;background:var(--bg-surface);border:1px solid var(--border-hairline);color:var(--text-secondary)}
 .conn-tab.active{background:#ffffff;color:#000000;border-color:#ffffff}
 .conn-badge-dot{position:absolute;top:4px;right:4px;width:6px;height:6px;border-radius:50%;background:var(--accent-copper);box-shadow:0 0 6px var(--accent-copper)}
+.rt-badge{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;font-weight:500;color:var(--accent-copper);background:rgba(212,132,84,.12);border:1px solid rgba(212,132,84,.3);padding:2px 9px;border-radius:999px;margin-bottom:4px}
+.rt-card{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:8px;padding:9px 11px;border-radius:12px;background:var(--bg-surface);border:1px solid var(--border-hairline);box-shadow:var(--rim)}
+.rt-pill{min-height:27px;padding:3px 10px;border-radius:999px;font-size:12px;background:#0c0c0f;border:1px solid var(--border-hairline);color:var(--text-secondary)}
+.rt-pill:hover{border-color:var(--border-focus);color:var(--text-primary)}
+.rt-pill.copper{color:var(--accent-copper);border-color:rgba(212,132,84,.38);background:rgba(212,132,84,.08)}
+.toast-wrap{position:fixed;top:14px;right:14px;z-index:70;display:flex;flex-direction:column;gap:8px;max-width:340px}
+.toast{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border-radius:12px;background:#141414;border:1px solid rgba(212,132,84,.4);box-shadow:0 12px 32px rgba(0,0,0,.6);font-size:13px;color:var(--text-primary)}
 @media (max-width:767px){.proj-split{grid-template-columns:1fr}}
 .sidebar,.drawer{background:var(--bg-sidebar);border-right:1px solid var(--border-hairline);display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden}
 .drawer{border-right:0;border-left:1px solid var(--border-hairline)}
@@ -256,6 +263,7 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
     </div>
   </div>
 </div>
+<div class="toast-wrap" id="toastWrap"></div>
 
 <script>
 (() => {
@@ -315,6 +323,10 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
     approvals: [],
     connFilter: "all",
     connSearch: "",
+    unreadWs: {},
+    knownWsIds: null,
+    routineCache: {},
+    renderedRunStatus: {},
   };
 
   function el(tag, cls, text) {
@@ -544,11 +556,38 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
     if (!state.token) return;
     try {
       const res = await api("/v1/workspaces");
-      state.workspaces = res.workspaces || [];
+      const list = res.workspaces || [];
+      if (state.knownWsIds !== null) {
+        for (const w of list) {
+          if (!state.knownWsIds.has(w.id) && (!state.curWs || state.curWs.id !== w.id)) {
+            state.unreadWs[w.id] = true;
+            showToast(`⏱ ${w.name || w.id} created`, w.id);
+          }
+        }
+      }
+      state.knownWsIds = new Set(list.map((w) => w.id));
+      state.workspaces = list;
       renderWsList();
       if (!state.curWs && state.workspaces.length) selectWorkspace(state.workspaces[0].id);
     } catch (e) {
       if (e.status === 401) openWelcome();
+    }
+  }
+
+  function showToast(msg, wsId) {
+    const wrap = $("toastWrap");
+    if (!wrap) return;
+    const t = el("div", "toast");
+    t.appendChild(el("span", "", msg));
+    if (wsId) {
+      const ob = el("button", "sm primary", "Open");
+      ob.onclick = () => { t.remove(); selectWorkspace(wsId); };
+      t.appendChild(ob);
+    }
+    wrap.appendChild(t);
+    setTimeout(() => { if (t.parentNode) t.remove(); }, 8000);
+    if (document.hidden && "Notification" in window && Notification.permission === "granted") {
+      try { new Notification("Swades", { body: msg }); } catch {}
     }
   }
 
@@ -561,6 +600,8 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
       const left = el("div", "row"); left.style.flex = "1";
       left.appendChild(el("span", "", w.name || w.id));
       if (w.active_run_id) left.appendChild(el("span", "dot pulse"));
+      else if (state.unreadWs[w.id]) left.appendChild(el("span", "dot", ""));
+      if (state.unreadWs[w.id] && !w.active_run_id) left.lastChild.style.background = "var(--accent-copper)";
       const del = el("button", "ghost ws-del", "");
       del.type = "button"; del.title = `Delete ${w.name || w.id}`;
       del.appendChild(icon("x", 13));
@@ -610,16 +651,81 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
   async function selectWorkspace(id) {
     $("sidebar").classList.remove("mob-open");
     if (state.sseAbort) { state.sseAbort.abort(); state.sseAbort = null; }
+    delete state.unreadWs[id];
     const ws = await api(`/v1/workspaces/${encodeURIComponent(id)}`);
     state.curWs = ws;
     $("wsTitle").textContent = ws.name || ws.id;
     $("diffBtn").classList.toggle("hidden", !ws.has_git);
     renderWsList();
     if (ws.active_run_id) { $("feed").textContent = ""; attachRun(ws.active_run_id); }
-    else renderEmptyState();
+    else { renderEmptyState(); pollWorkspaceRuns(); }
     if (state.drawerTab === "routines") openRoutines();
     else if (state.drawerTab && state.drawerTab !== "connectors") closeDrawer();
     refreshRoutineBadge();
+  }
+
+  function extractCreatedRoutineIds(logs) {
+    const ids = [];
+    for (const l of logs || []) {
+      if (!l.includes("schedule_routine") || !l.includes('"ok": true')) continue;
+      const m = /"id"\s*:\s*"([a-z0-9_-]+)"/i.exec(l);
+      if (m && !ids.includes(m[1])) ids.push(m[1]);
+    }
+    return ids;
+  }
+
+  function formatRtSched(rt) {
+    const tm = rt.trigger_mode || rt.trigger_type;
+    if (tm === "once") return `⏱ Once in ${rt.delay_seconds || 30}s`;
+    if (tm === "cron") return `⏱ Cron ${rt.cron}`;
+    if (tm === "interval") return `⏱ Every ${rt.interval_sec}s`;
+    if (tm === "webhook") return "⏱ Webhook";
+    if (tm === "after_routine") return "⏱ Chained";
+    return "⏱ Routine";
+  }
+
+  function buildInlineRoutineCard(rtId) {
+    const card = el("div", "rt-card");
+    const render = (rt) => {
+      card.textContent = "";
+      if (!rt) { card.appendChild(el("span", "meta", "Loading routine…")); return; }
+      const schedPill = el("span", "rt-pill copper", formatRtSched(rt) + (rt.enabled ? "" : ` (${rt.last_status || "paused"})`));
+      const tMode = rt.target_mode || "same_space";
+      const tgtPill = el("button", "rt-pill", tMode === "new_space" ? "✨ New Space" : (tMode === "specific_space" ? "📍 Target Space" : "📍 This Space"));
+      tgtPill.type = "button"; tgtPill.title = "Click to toggle This Space / New Space";
+      tgtPill.onclick = async () => {
+        const next = tMode === "new_space" ? "same_space" : "new_space";
+        const upd = await api(`/v1/routines/${encodeURIComponent(rt.id)}`, { method: "PATCH", body: JSON.stringify({ target_mode: next }) });
+        state.routineCache[rt.id] = upd; render(upd);
+      };
+      const nMode = rt.notify_mode || "always";
+      const ntfPill = el("button", "rt-pill", nMode === "on_change" ? "🔕 Only if changed" : (nMode === "silent" ? "🔕 Silent" : "🔔 Always"));
+      ntfPill.type = "button"; ntfPill.title = "Click to toggle Always / Only if changed";
+      ntfPill.onclick = async () => {
+        const next = nMode === "on_change" ? "always" : "on_change";
+        const upd = await api(`/v1/routines/${encodeURIComponent(rt.id)}`, { method: "PATCH", body: JSON.stringify({ notify_mode: next }) });
+        state.routineCache[rt.id] = upd; render(upd);
+      };
+      const runBtn = el("button", "rt-pill", "Run Now"); runBtn.type = "button";
+      runBtn.onclick = async () => { const res = await api(`/v1/routines/${encodeURIComponent(rt.id)}/trigger`, { method: "POST" }); if (res.run_id && (rt.target_mode || "same_space") === "same_space") attachRun(res.run_id); };
+      const pauseBtn = el("button", "rt-pill", rt.enabled ? "Pause" : "Resume"); pauseBtn.type = "button";
+      pauseBtn.onclick = async () => {
+        const upd = await api(`/v1/routines/${encodeURIComponent(rt.id)}`, { method: "PATCH", body: JSON.stringify({ enabled: !rt.enabled }) });
+        state.routineCache[rt.id] = upd; render(upd); refreshRoutineBadge();
+      };
+      const delBtn = el("button", "rt-pill", "Delete"); delBtn.type = "button";
+      delBtn.onclick = async () => {
+        await api(`/v1/routines/${encodeURIComponent(rt.id)}`, { method: "DELETE" });
+        delete state.routineCache[rt.id]; card.remove(); refreshRoutineBadge();
+      };
+      card.append(schedPill, tgtPill, ntfPill, runBtn, pauseBtn, delBtn);
+    };
+    if (state.routineCache[rtId]) render(state.routineCache[rtId]);
+    else {
+      render(null);
+      api(`/v1/routines/${encodeURIComponent(rtId)}`).then((rt) => { state.routineCache[rtId] = rt; render(rt); }).catch(() => card.remove());
+    }
+    return card;
   }
 
   async function refreshRoutineBadge() {
@@ -644,7 +750,8 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
     }
     wrap.textContent = "";
 
-    if (run.prompt) {
+    state.renderedRunStatus[run.id] = run.status;
+    if (run.prompt && run.source !== "routine") {
       const u = el("div", "msg user");
       u.appendChild(el("div", "bubble", run.prompt));
       wrap.appendChild(u);
@@ -655,6 +762,9 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
     const av = el("img", "mascot ai-av" + (run.status === "running" ? " streaming" : ""));
     av.src = "/client/mascot.jpg"; av.alt = "Swades";
     const body = el("div", "ai-body");
+    if (run.source === "routine") {
+      body.appendChild(el("div", "rt-badge", `⏱ ${run.routine_name || "Routine"}`));
+    }
 
     if (run.status === "running") {
       const isOpen = !!state.openLogs[run.id];
@@ -727,7 +837,11 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
       };
       acts.appendChild(cp);
     }
-    if ((run.logs || []).some((l) => l.includes("schedule_routine") && l.includes('"ok": true'))) {
+    const createdRtIds = extractCreatedRoutineIds(run.logs);
+    for (const rtId of createdRtIds) {
+      body.appendChild(buildInlineRoutineCard(rtId));
+    }
+    if (createdRtIds.length) {
       const vr = el("button", "ghost sm", ""); vr.type = "button";
       vr.append(icon("clock", 13), el("span", "", "View Routine"));
       vr.onclick = openRoutines;
@@ -1323,16 +1437,17 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
     const form = el("div", "card");
     const nameIn = el("input"); nameIn.placeholder = "Name (e.g. Morning Brief)";
     const trigSel = el("select");
-    for (const t of ["interval", "cron", "webhook"]) { const o = el("option", "", t); o.value = t; trigSel.appendChild(o); }
-    const schedIn = el("input"); schedIn.value = "300"; schedIn.placeholder = "Seconds or 5-field cron";
+    for (const t of ["once", "interval", "cron", "webhook"]) { const o = el("option", "", t); o.value = t; trigSel.appendChild(o); }
+    const schedIn = el("input"); schedIn.value = "30"; schedIn.placeholder = "Seconds or 5-field cron";
     trigSel.onchange = () => { schedIn.classList.toggle("hidden", trigSel.value === "webhook"); };
     const pIn = el("textarea"); pIn.placeholder = "What should Swades do?";
     const secretBox = el("div", "card hidden");
     const addBtn = el("button", "primary", "Create Routine");
     addBtn.onclick = async () => {
-      const payload = { name: nameIn.value.trim() || "routine", trigger_type: trigSel.value, prompt: pIn.value.trim() };
+      const payload = { name: nameIn.value.trim() || "routine", trigger_mode: trigSel.value, prompt: pIn.value.trim() };
       if (trigSel.value === "cron") payload.cron = schedIn.value.trim();
       if (trigSel.value === "interval") payload.interval_sec = Number(schedIn.value);
+      if (trigSel.value === "once") payload.delay_seconds = Number(schedIn.value);
       try {
         const created = await api(`/v1/workspaces/${encodeURIComponent(state.curWs.id)}/routines`, { method: "POST", body: JSON.stringify(payload) });
         if (created.webhook_secret) {
@@ -1361,7 +1476,7 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
     }
     for (const r of list) {
       const c = el("div", "card");
-      const schedTxt = r.trigger_type === "cron" ? r.cron : (r.trigger_type === "interval" ? `Every ${r.interval_sec}s` : "Webhook");
+      const schedTxt = formatRtSched(r);
       const statTxt = r.last_run_id ? `${schedTxt} • ${r.runs_today || 1} runs (${r.last_status || "done"})` : schedTxt;
       c.append(el("b", "", r.name), el("div", "meta", statTxt));
       const acts = el("div", "actions");
@@ -1491,11 +1606,35 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
     if (e.data && e.data.type === "swades:connector_connected" && state.drawerTab === "connectors") openConnectors();
   });
 
+  async function pollWorkspaceRuns() {
+    if (!state.token || !state.curWs || document.hidden) return;
+    try {
+      const res = await api(`/v1/workspaces/${encodeURIComponent(state.curWs.id)}/runs?limit=25`);
+      const wsId = state.curWs.id;
+      let sawNewRoutine = false;
+      for (const r of res.runs || []) {
+        if (r.source !== "routine" || r.suppressed) continue;
+        const prevSt = state.renderedRunStatus[r.id];
+        if (!document.getElementById(`turn-${r.id}`) || (prevSt && prevSt !== r.status)) {
+          renderRunTurn(r);
+          sawNewRoutine = true;
+          if (r.status === "running" && !state.activeRunId) attachRun(r.id);
+        }
+      }
+      if (sawNewRoutine && state.curWs && state.curWs.id === wsId) {
+        refreshRoutineBadge();
+        if (state.drawerTab === "routines") openRoutines();
+      }
+    } catch {}
+  }
+
   pollHealth();
   loadWorkspaces();
   pollApprovals();
   setInterval(pollHealth, 10000);
   setInterval(pollApprovals, 2500);
+  setInterval(pollWorkspaceRuns, 3000);
+  setInterval(loadWorkspaces, 5000);
 })();
 </script>
 </body>

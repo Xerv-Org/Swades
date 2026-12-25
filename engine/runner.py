@@ -107,6 +107,10 @@ class RunManager:
         self._procs = {}
         self._conds = {}
         self._run_locks = {}
+        self._on_complete = None
+
+    def set_on_complete(self, fn):
+        self._on_complete = fn
 
     def _run_path(self, run_id):
         if not re.fullmatch(r"[a-z0-9_-]{4,64}", str(run_id or "")):
@@ -300,6 +304,10 @@ class RunManager:
                     cur["status"] = "done"
                 else:
                     cur["status"] = "error"
+                nm = cur.get("notify_mode") or "always"
+                res_txt = str(cur.get("result") or "")
+                if nm == "silent" or (nm == "on_change" and cur["status"] == "done" and ("[SILENT]" in res_txt or not res_txt.strip())):
+                    cur["suppressed"] = True
                 self._save_run(cur)
                 ws_updates = {"active_run_id": ""}
                 if cur.get("session_id"):
@@ -308,7 +316,7 @@ class RunManager:
                     ws_updates["last_checkpoint_id"] = cur["checkpoint_id"]
                 self.workspaces.update_workspace(run["owner_id"], ws["id"], **ws_updates)
                 ev_type = "done" if cur["status"] in ("done", "awaiting_approval") else "error"
-                self._emit_event(cur, ev_type, {"status": cur["status"], "exit_code": rc, "session_id": cur.get("session_id", ""), "result": cur.get("result", ""), "artifacts": cur["artifacts"]})
+                self._emit_event(cur, ev_type, {"status": cur["status"], "exit_code": rc, "session_id": cur.get("session_id", ""), "result": cur.get("result", ""), "artifacts": cur["artifacts"], "suppressed": bool(cur.get("suppressed"))})
             except Exception as exc:
                 with self._lock:
                     self._procs.pop(run["id"], None)
@@ -325,6 +333,11 @@ class RunManager:
                 self.workspaces.update_workspace(run["owner_id"], ws["id"], active_run_id="")
             finally:
                 release_fn()
+                if self._on_complete is not None:
+                    try:
+                        self._on_complete(self._load_run(run["id"]))
+                    except Exception:
+                        pass
 
         threading.Thread(target=worker, daemon=True).start()
 
@@ -344,7 +357,20 @@ class RunManager:
             lines.append(f"Assistant: {str(r.get('result', ''))[:800]}")
         return "\n".join(lines)
 
-    def start_run(self, owner_id, workspace_id, prompt, mode="auto", profile="auto", plugins=None, continue_session="", isolate_branch=True, branch=""):
+    def list_runs(self, owner_id, workspace_id, limit=50):
+        self.workspaces.get_workspace(owner_id, workspace_id)
+        items = []
+        for rf in self.runs_dir.glob("*.json"):
+            try:
+                r = json.loads(rf.read_text(encoding="utf-8"))
+                if r.get("owner_id") == owner_id and r.get("workspace_id") == workspace_id:
+                    items.append(r)
+            except Exception:
+                pass
+        items.sort(key=lambda x: x.get("created_at", 0))
+        return items[-max(1, min(200, int(limit or 50))):]
+
+    def start_run(self, owner_id, workspace_id, prompt, mode="auto", profile="auto", plugins=None, continue_session="", isolate_branch=True, branch="", meta=None):
         if mode not in ("plan", "auto"):
             raise RunnerError("invalid_mode", "mode must be plan or auto", 400)
         if not str(prompt or "").strip():
@@ -400,6 +426,12 @@ class RunManager:
                 "events_path": str(self._events_path(ws["home"], run_id)),
                 "created_at": time.time(),
                 "finished_at": None,
+                "source": (meta or {}).get("source", "user"),
+                "routine_id": (meta or {}).get("routine_id", ""),
+                "routine_name": (meta or {}).get("routine_name", ""),
+                "target_mode": (meta or {}).get("target_mode", ""),
+                "notify_mode": (meta or {}).get("notify_mode", "always"),
+                "suppressed": bool((meta or {}).get("suppressed", False)),
             }
             pre_snap = _snapshot_workspace(ws["root"])
             self._save_run(run)

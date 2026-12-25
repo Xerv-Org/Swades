@@ -198,6 +198,89 @@ class TestRoutines(unittest.TestCase):
         self.assertGreater(got["next_run_at"], time.time())
         self.assertEqual(got["last_run_id"], "")
 
+    def _wait_run(self, rid, token="rt-tok-1", timeout=5.0):
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            _, r = self._req("GET", f"/v1/runs/{rid}", token=token)
+            if r.get("status") in ("done", "error", "cancelled", "rejected"):
+                return r
+            time.sleep(0.05)
+        self.fail(f"run {rid} did not finish in {timeout}s")
+
+    def test_08_once_fires_and_auto_disables(self):
+        self._req("POST", "/v1/workspaces", {"id": "ws-once"})
+        c, rt = self._req("POST", "/v1/workspaces/ws-once/routines", {"id": "rt-once", "trigger_mode": "once", "delay_seconds": 1, "prompt": "say hi"})
+        self.assertEqual(c, 201)
+        self.assertTrue(rt["enabled"])
+        reg = json.loads(self.routines._reg_path("default").read_text(encoding="utf-8"))
+        reg["rt-once"]["next_run_at"] = time.time() - 1
+        self.routines._reg_path("default").write_text(json.dumps(reg), encoding="utf-8")
+        self.scheduler.tick()
+        got = self.routines.get("default", "rt-once")
+        self.assertFalse(got["enabled"])
+        self.assertEqual(got["last_status"], "completed")
+        self.assertTrue(got["last_run_id"])
+        self._wait_run(got["last_run_id"])
+
+    def test_09_new_space_target_creates_workspace(self):
+        ta = _jwt("owner_ns", "rt-jwt-1")
+        self._req("POST", "/v1/workspaces", {"id": "ws-ns-src"}, token=ta)
+        self._req("POST", "/v1/workspaces/ws-ns-src/routines", {"id": "rt-ns", "trigger_mode": "once", "delay_seconds": 10, "target_mode": "new_space", "name": "FreshRun", "prompt": "hello fresh"}, token=ta)
+        c, trig = self._req("POST", "/v1/routines/rt-ns/trigger", token=ta)
+        self.assertEqual(c, 202)
+        _, run = self._req("GET", f"/v1/runs/{trig['run_id']}", token=ta)
+        self.assertNotEqual(run["workspace_id"], "ws-ns-src")
+        self.assertEqual(run["owner_id"], "owner_ns")
+        self.assertEqual(run["source"], "routine")
+        self._wait_run(trig["run_id"], token=ta)
+
+    def test_10_after_routine_chains_with_prev_output(self):
+        self._req("POST", "/v1/workspaces", {"id": "ws-chain"})
+        self._req("POST", "/v1/workspaces/ws-chain/routines", {"id": "rt-parent", "trigger_mode": "once", "delay_seconds": 60, "prompt": "step1"})
+        c, child = self._req("POST", "/v1/workspaces/ws-chain/routines", {"id": "rt-child", "trigger_mode": "after_routine", "after_routine_id": "rt-parent", "prompt": "step2 {{prev_output}}"})
+        self.assertEqual(c, 201)
+        _, trig = self._req("POST", "/v1/routines/rt-parent/trigger")
+        self._wait_run(trig["run_id"])
+        deadline = time.time() + 5.0
+        child_got = self.routines.get("default", "rt-child")
+        while not child_got.get("last_run_id") and time.time() < deadline:
+            time.sleep(0.05)
+            child_got = self.routines.get("default", "rt-child")
+        self.assertTrue(child_got["last_run_id"])
+        c_run = self._wait_run(child_got["last_run_id"])
+        self.assertIn("ok:auto:", c_run["prompt"])
+
+    def test_11_on_change_silent_suppresses_run(self):
+        self._req("POST", "/v1/workspaces", {"id": "ws-sil"})
+        self._req("POST", "/v1/workspaces/ws-sil/routines", {"id": "rt-sil", "trigger_mode": "interval", "interval_sec": 60, "notify_mode": "silent", "prompt": "quiet"})
+        _, trig = self._req("POST", "/v1/routines/rt-sil/trigger")
+        run = self._wait_run(trig["run_id"])
+        self.assertTrue(run["suppressed"])
+
+        old_main = self.runner.main_script
+        sil_main = self.base / "sil_main.py"
+        sil_main.write_text("import json, sys\nprint(json.dumps({'status': 'done', 'result': '[SILENT]', 'session_id': 's1'}))\n", encoding="utf-8")
+        try:
+            self.runner.main_script = sil_main
+            self._req("POST", "/v1/workspaces/ws-sil/routines", {"id": "rt-oc", "trigger_mode": "interval", "interval_sec": 60, "notify_mode": "on_change", "prompt": "check"})
+            _, trig2 = self._req("POST", "/v1/routines/rt-oc/trigger")
+            run2 = self._wait_run(trig2["run_id"])
+            self.assertTrue(run2["suppressed"])
+        finally:
+            self.runner.main_script = old_main
+
+    def test_12_patch_updates_and_enforces_tenant_isolation(self):
+        ta = _jwt("owner_p1", "rt-jwt-1")
+        tb = _jwt("owner_p2", "rt-jwt-1")
+        self._req("POST", "/v1/workspaces", {"id": "ws-p1"}, token=ta)
+        self._req("POST", "/v1/workspaces/ws-p1/routines", {"id": "rt-p1", "trigger_mode": "once", "delay_seconds": 30, "prompt": "hi"}, token=ta)
+        c_ok, upd = self._req("PATCH", "/v1/routines/rt-p1", {"target_mode": "new_space", "notify_mode": "on_change"}, token=ta)
+        self.assertEqual(c_ok, 200)
+        self.assertEqual(upd["target_mode"], "new_space")
+        self.assertEqual(upd["notify_mode"], "on_change")
+        c_bad, _ = self._req("PATCH", "/v1/routines/rt-p1", {"target_mode": "same_space"}, token=tb)
+        self.assertEqual(c_bad, 404)
+
 
 if __name__ == "__main__":
     unittest.main()

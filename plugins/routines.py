@@ -9,10 +9,11 @@ VERSION = "1.0"
 
 PROMPT = (
     "NEVER use time.sleep() or shell sleep for delays, timers, or reminders. "
-    "Whenever the user asks to run, check, or type something after a delay, in N seconds/minutes, or on a recurring schedule "
-    "(e.g. 'every morning at 8am' -> trigger_type='cron', schedule='0 8 * * *'; "
-    "'every 5 minutes' -> trigger_type='interval', schedule='300'; "
-    "'after 30s ...' -> trigger_type='interval', schedule='30'), ALWAYS call schedule_routine directly right now. "
+    "Whenever the user asks to run, check, or say something after a delay ('in 30s', 'after 15s', 'after 5m', 'tomorrow at 9am') "
+    "ALWAYS set trigger_mode='once' with delay_seconds (e.g. 15 or 30) and call schedule_routine directly right now. "
+    "For recurring schedules ('every morning at 8am', 'every 5 minutes') set trigger_mode='cron' or 'interval'. "
+    "If the user says 'in a new chat/space', set target_mode='new_space'. "
+    "If the user says 'only tell me if...', set notify_mode='on_change' and instruct the scheduled prompt to reply '[SILENT]' when nothing requires attention. "
     "Never tell the user to run schedule_routine manually."
 )
 
@@ -26,24 +27,45 @@ def setup(api):
             raise api.ToolError("routine scheduling requires unified engine workspace context")
         ws_store = WorkspaceStore(Path(__file__).resolve().parent.parent, engine_home=eh)
         rt_store = RoutineStore(ws_store, runner=None)
-        tt = str(a.get("trigger_type") or "cron").strip().lower()
+        tm = str(a.get("trigger_mode") or a.get("trigger_type") or "once").strip().lower()
         payload = {
             "name": str(a.get("name") or "Scheduled Check").strip(),
-            "trigger_type": tt,
+            "trigger_mode": tm,
             "prompt": str(a["prompt"]).strip(),
+            "target_mode": str(a.get("target_mode") or "same_space").strip().lower(),
+            "notify_mode": str(a.get("notify_mode") or "always").strip().lower(),
         }
-        if tt == "cron":
-            payload["cron"] = str(a.get("schedule") or "0 8 * * *").strip()
-        elif tt == "interval":
+        if a.get("target_workspace_id"):
+            payload["target_workspace_id"] = str(a["target_workspace_id"]).strip()
+        if a.get("after_routine_id"):
+            payload["after_routine_id"] = str(a["after_routine_id"]).strip()
+        if tm == "cron":
+            payload["cron"] = str(a.get("cron") or a.get("schedule") or "0 8 * * *").strip()
+        elif tm == "interval":
+            raw_iv = a.get("interval_seconds") or a.get("interval_sec") or a.get("schedule") or "300"
             try:
-                payload["interval_sec"] = int(str(a.get("schedule") or "300").strip())
+                payload["interval_sec"] = int(str(raw_iv).strip())
             except ValueError:
-                raise api.ToolError("interval schedule must be integer seconds")
+                raise api.ToolError("interval_seconds must be integer seconds")
+        elif tm == "once":
+            raw_ds = a.get("delay_seconds") or a.get("schedule") or "30"
+            try:
+                payload["delay_seconds"] = int(str(raw_ds).strip())
+            except ValueError:
+                raise api.ToolError("delay_seconds must be integer seconds")
         try:
             rec = rt_store.create(oid, wid, payload)
         except (RoutineError, WorkspaceError) as exc:
             raise api.ToolError(exc.message)
-        return json.dumps({"ok": True, "id": rec["id"], "trigger_type": rec["trigger_type"], "next_run_at": rec.get("next_run_at")})
+        return json.dumps({
+            "ok": True,
+            "id": rec["id"],
+            "trigger_mode": rec.get("trigger_mode", tm),
+            "target_mode": rec.get("target_mode", "same_space"),
+            "notify_mode": rec.get("notify_mode", "always"),
+            "next_run_at": rec.get("next_run_at"),
+            "routine": rec,
+        })
 
     def list_routines(_a):
         eh = os.environ.get("SWADES_ENGINE_HOME") or ""
@@ -63,12 +85,18 @@ def setup(api):
     )
     api.tool(
         "schedule_routine",
-        "Schedule a task to run after a delay or on a recurring interval/cron (always use instead of time.sleep or shell sleep).",
+        "Schedule a task to run once after a delay, on a recurring cron/interval, via webhook, or after another routine.",
         {
             "name": api.need(),
-            "trigger_type": api.need(),
-            "schedule": api.need(),
+            "trigger_mode": api.need(),
             "prompt": api.need(),
+            "delay_seconds": api.opt("integer"),
+            "cron": api.opt(),
+            "interval_seconds": api.opt("integer"),
+            "after_routine_id": api.opt(),
+            "target_mode": api.opt(),
+            "target_workspace_id": api.opt(),
+            "notify_mode": api.opt(),
         },
         schedule_routine,
     )
