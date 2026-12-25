@@ -101,6 +101,7 @@ class ConnectorManager:
                 "category": spec.get("category", "general"),
                 "transport": spec.get("transport") or ("http" if spec.get("url") else "stdio"),
                 "status": st,
+                "connected": bool(tr is not None or has_cred),
                 "auth_type": spec.get("auth_type", "none"),
                 "tools": len(tr.tools) if tr else 0,
                 "error": self.errors.get(cid, ""),

@@ -1140,22 +1140,25 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
       const card = el("div", "card");
       const top = el("div", "row"); top.style.justifyContent = "space-between";
       const left = el("div", "row");
-      const isOk = c.status === "connected" || c.status === "ready";
+      const isConnected = c.auth_type === "none" ? false : Boolean(c.connected || c.status === "connected" || c.status === "ready");
+      const isOk = c.auth_type === "none" ? c.status === "ready" : isConnected;
       left.append(icon("plug", 14), el("b", "", c.name || c.id), el("span", "dot " + (isOk ? "ok" : "")));
       top.append(left, el("span", "art-sub", isOk ? (c.auth_type === "none" ? "Ready (No auth)" : "Connected") : (c.category || c.transport)));
       const sub = el("div", "art-sub", `${c.transport} • ${c.auth_type} • ${c.tools} tools`);
       const errEl = el("div", "art-sub hidden", ""); errEl.style.color = "#fca5a5";
       const acts = el("div", "actions");
       if (c.auth_type === "oauth2" || c.auth_type === "oauth2_pkce") {
-        const b = el("button", "primary sm", c.status === "connected" ? "Reconnect" : "Connect");
-        b.onclick = async () => {
-          errEl.classList.add("hidden");
-          try {
-            const r = await api(`/api/connectors/${encodeURIComponent(c.id)}/auth/start`, { method: "POST", body: JSON.stringify({ user: "default" }) });
-            if (r.authorize_url) window.open(r.authorize_url, "_blank", "noopener,noreferrer");
-          } catch (e) { errEl.textContent = e.message; errEl.classList.remove("hidden"); }
-        };
-        acts.appendChild(b);
+        if (!isConnected) {
+          const b = el("button", "primary sm", "Connect");
+          b.onclick = async () => {
+            errEl.classList.add("hidden");
+            try {
+              const r = await api(`/api/connectors/${encodeURIComponent(c.id)}/auth/start`, { method: "POST", body: JSON.stringify({ user: "default" }) });
+              if (r.authorize_url) window.open(r.authorize_url, "_blank", "noopener,noreferrer");
+            } catch (e) { errEl.textContent = e.message; errEl.classList.remove("hidden"); }
+          };
+          acts.appendChild(b);
+        }
       } else if (c.auth_type === "api_key") {
         const kRow = el("div", "row hidden"); kRow.style.width = "100%";
         const kIn = el("input"); kIn.type = "password"; kIn.placeholder = "Paste key"; kIn.style.flex = "1"; kIn.style.minHeight = "34px";
@@ -1169,7 +1172,7 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
           } catch (e) { errEl.textContent = e.message; errEl.classList.remove("hidden"); }
         };
         kRow.append(kIn, kSave);
-        const tog = el("button", isOk ? "sm" : "primary sm", isOk ? "Update Key" : "Connect");
+        const tog = el("button", isConnected ? "ghost sm" : "primary sm", isConnected ? "Update Key" : "Connect");
         tog.onclick = () => { kRow.classList.toggle("hidden"); kIn.focus(); };
         acts.append(tog);
         card.append(top, sub, acts, kRow, errEl);
@@ -1178,8 +1181,9 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
         b.style.borderColor = "rgba(34,197,94,.4)"; b.style.color = "#86efac";
         acts.appendChild(b);
       }
-      if (c.status === "connected" || c.auth_required) {
-        const dis = el("button", "danger sm", "Disconnect");
+      if (isConnected) {
+        const dis = el("button", "ghost sm", "Disconnect");
+        dis.style.color = "#fca5a5";
         dis.onclick = async () => {
           try {
             await api(`/api/connectors/${encodeURIComponent(c.id)}/disconnect?user=default`, { method: "DELETE" });
@@ -1352,14 +1356,22 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
     }
   };
 
-  const urlTok = new URLSearchParams(window.location.search).get("token");
+  const qp = new URLSearchParams(window.location.search);
+  const urlTok = qp.get("token");
+  const urlConn = qp.get("connected");
   if (urlTok) {
     state.token = urlTok.trim();
     localStorage.setItem("swades_token", state.token);
+  }
+  if (urlTok || urlConn) {
     window.history.replaceState({}, "", window.location.pathname);
   }
   renderEmptyState();
   if (!state.token) openWelcome();
+  if (urlConn) {
+    state.connSearch = urlConn;
+    openConnectors();
+  }
   window.addEventListener("message", (e) => {
     if (e.data && e.data.type === "swades:connector_connected" && state.drawerTab === "connectors") openConnectors();
   });
