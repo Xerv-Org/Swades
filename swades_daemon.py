@@ -748,7 +748,7 @@ class H(BaseHTTPRequestHandler):
             return
         parsed = urllib.parse.urlsplit(self.path)
         path = parsed.path
-        if path == "/client/mascot.jpg":
+        if path in ("/client/mascot.jpg", "/favicon.ico"):
             mf = os.path.join(BASE_DIR, "client", "mascot.jpg")
             if os.path.isfile(mf):
                 return self._send(200, "image/jpeg", open(mf, "rb").read())
@@ -824,6 +824,19 @@ class H(BaseHTTPRequestHandler):
                 "client_id": oauth.get("client_id", ""),
             }
             VAULT.set_secret(info["user"], cid, record)
+            accept = self.headers.get("Accept") or ""
+            if "text/html" in accept:
+                safe_cid = json.dumps(cid)
+                q_cid = urllib.parse.quote(cid, safe="")
+                html = (
+                    '<!doctype html><html><body style="background:#000;color:#fff;font-family:system-ui;'
+                    'display:flex;align-items:center;justify-content:center;height:100vh">'
+                    '<p>Connected. Returning to Swades…</p><script>'
+                    f"if(window.opener){{try{{window.opener.postMessage({{type:'swades:connector_connected',connector:{safe_cid}}},'*');}}catch(e){{}}window.close();}}"
+                    f"location.replace('/?connected={q_cid}');"
+                    '</script></body></html>'
+                )
+                return self._send(200, "text/html; charset=utf-8", html)
             return self._send(200, "application/json", json.dumps({"ok": True, "connector": cid, "user": info["user"]}))
         if path.startswith("/live/"):
             return self._send(404, "text/plain", "noVNC live desktop proxy not active on this port")
