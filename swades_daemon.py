@@ -748,6 +748,10 @@ class H(BaseHTTPRequestHandler):
             return
         parsed = urllib.parse.urlsplit(self.path)
         path = parsed.path
+        if path == "/client/mascot.jpg":
+            mf = os.path.join(BASE_DIR, "client", "mascot.jpg")
+            if os.path.isfile(mf):
+                return self._send(200, "image/jpeg", open(mf, "rb").read())
         if path in ("/", "/client", "/client/index.html"):
             cf = os.path.join(BASE_DIR, "client", "index.html")
             if os.path.isfile(cf):
