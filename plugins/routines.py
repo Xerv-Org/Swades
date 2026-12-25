@@ -8,10 +8,11 @@ from engine.workspaces import WorkspaceError, WorkspaceStore
 VERSION = "1.0"
 
 PROMPT = (
-    "When the user asks to schedule, automate, repeat, or run any check or task on a timer or cron "
+    "When the user asks to schedule, automate, repeat, or run any task later or on a timer/cron "
     "(for example 'every morning at 8am' -> trigger_type='cron', schedule='0 8 * * *'; "
-    "'every 5 minutes' -> trigger_type='interval', schedule='300'), call schedule_routine directly right now. "
-    "Never tell the user to run schedule_routine manually."
+    "'every 5 minutes' -> trigger_type='interval', schedule='300'; "
+    "'after 30s ...' -> trigger_type='interval', schedule='30'), call schedule_routine directly right now "
+    "instead of sleeping in python/shell. Never tell the user to run schedule_routine manually."
 )
 
 

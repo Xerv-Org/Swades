@@ -127,7 +127,7 @@ class RoutineStore:
         atomic_write_json(self._reg_path(owner_id), data)
 
     def _min_interval(self):
-        return max(1, int(os.environ.get("SWADES_ROUTINE_MIN_INTERVAL", "60")))
+        return max(1, int(os.environ.get("SWADES_ROUTINE_MIN_INTERVAL", "5")))
 
     def _compute_next(self, rec, now):
         if not rec.get("enabled"):
