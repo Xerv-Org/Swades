@@ -349,15 +349,21 @@ class RunManager:
             raise RunnerError("invalid_mode", "mode must be plan or auto", 400)
         if not str(prompt or "").strip():
             raise RunnerError("empty_prompt", "prompt is required", 400)
+        run_id = uuid.uuid4().hex[:12]
         with self._lock:
             if len(self._procs) >= self.max_concurrent:
                 raise RunnerError("concurrency_limit", "max concurrent runs reached", 429)
+            self._procs[run_id] = None
 
-        ws, release_fn = self._acquire_ws_run_lock(owner_id, workspace_id)
+        try:
+            ws, release_fn = self._acquire_ws_run_lock(owner_id, workspace_id)
+        except Exception:
+            with self._lock:
+                self._procs.pop(run_id, None)
+            raise
         try:
             installed = discover_installed_plugins(self.plugin_dir)
             prof_info = resolve_profile(prompt, profile, ws, installed, requested_plugins=plugins)
-            run_id = uuid.uuid4().hex[:12]
             active_branch = ws.get("active_branch") or ""
             if ws.get("has_git") and prof_info["profile"] in ("code", "hybrid") and mode == "auto" and isolate_branch:
                 active_branch = isolate_run_branch(ws["root"], run_id, branch_name=branch or None)
@@ -408,6 +414,8 @@ class RunManager:
             self._spawn_worker(run, ws, cli_args, sub_env, release_fn, pre_snap=pre_snap)
             return run
         except Exception:
+            with self._lock:
+                self._procs.pop(run_id, None)
             release_fn()
             raise
 
@@ -418,7 +426,13 @@ class RunManager:
         with self._lock:
             if len(self._procs) >= self.max_concurrent:
                 raise RunnerError("concurrency_limit", "max concurrent runs reached", 429)
-        ws, release_fn = self._acquire_ws_run_lock(owner_id, run["workspace_id"])
+            self._procs[run_id] = None
+        try:
+            ws, release_fn = self._acquire_ws_run_lock(owner_id, run["workspace_id"])
+        except Exception:
+            with self._lock:
+                self._procs.pop(run_id, None)
+            raise
         try:
             prof_info = {"profile": run["resolved_profile"], "plugins": run["resolved_plugins"], "plugin_tools": run.get("plugin_tools", 10)}
             active_branch = ws.get("active_branch") or ""
@@ -439,6 +453,8 @@ class RunManager:
             self._spawn_worker(run, ws, cli_args, self._build_sub_env(ws, prof_info), release_fn, pre_snap=pre_snap)
             return run
         except Exception:
+            with self._lock:
+                self._procs.pop(run_id, None)
             release_fn()
             raise
 

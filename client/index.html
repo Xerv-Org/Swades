@@ -793,14 +793,14 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
     const prompt = $("promptInput").value.trim();
     if (!prompt) return;
     if (!state.token) return openWelcome();
-    if (!state.curWs) {
-      const ws = await api("/v1/workspaces", { method: "POST", body: JSON.stringify({ name: "My Space" }) });
-      await loadWorkspaces();
-      await selectWorkspace(ws.id);
-    }
-    $("promptInput").value = "";
-    $("promptInput").style.height = "auto";
     try {
+      if (!state.curWs) {
+        const ws = await api("/v1/workspaces", { method: "POST", body: JSON.stringify({ name: "My Space" }) });
+        await loadWorkspaces();
+        await selectWorkspace(ws.id);
+      }
+      $("promptInput").value = "";
+      $("promptInput").style.height = "auto";
       const run = await api(`/v1/workspaces/${encodeURIComponent(state.curWs.id)}/runs`, {
         method: "POST",
         body: JSON.stringify({
@@ -1248,15 +1248,17 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
     state.drawerTab = "diff";
     const body = $("drawerBody");
     body.textContent = "Loading…";
-    const d = await api(`/v1/workspaces/${encodeURIComponent(state.curWs.id)}/diff`);
-    body.textContent = "";
-    if (!d.diff) { body.appendChild(el("div", "", "No pending file changes.")); return; }
-    const box = el("div", "card");
-    for (const ln of d.diff.split("\n")) {
-      const cls = ln.startsWith("+") && !ln.startsWith("+++") ? "diff-add" : (ln.startsWith("-") && !ln.startsWith("---") ? "diff-del" : (ln.startsWith("@@") || ln.startsWith("diff ") ? "diff-hdr" : ""));
-      box.appendChild(el("span", `diff-line ${cls}`, ln));
-    }
-    body.appendChild(box);
+    try {
+      const d = await api(`/v1/workspaces/${encodeURIComponent(state.curWs.id)}/diff`);
+      body.textContent = "";
+      if (!d.diff) { body.appendChild(el("div", "", "No pending file changes.")); return; }
+      const box = el("div", "card");
+      for (const ln of d.diff.split("\n")) {
+        const cls = ln.startsWith("+") && !ln.startsWith("+++") ? "diff-add" : (ln.startsWith("-") && !ln.startsWith("---") ? "diff-del" : (ln.startsWith("@@") || ln.startsWith("diff ") ? "diff-hdr" : ""));
+        box.appendChild(el("span", `diff-line ${cls}`, ln));
+      }
+      body.appendChild(box);
+    } catch (e) { body.textContent = e.message; }
   }
 
   async function openRoutines() {

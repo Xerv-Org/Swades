@@ -1,7 +1,7 @@
 import json, os, re, signal, sqlite3, subprocess, threading, time, urllib.error, urllib.parse, urllib.request, uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from engine.api import EngineAPI
-from engine.auth import validate_startup_security
+from engine.auth import AuthError, authenticate_headers, validate_startup_security
 from engine.routines import RoutineScheduler, RoutineStore
 from engine.runner import RunManager, validate_cloud_sandbox
 from engine.workspaces import WorkspaceStore
@@ -736,6 +736,12 @@ class H(BaseHTTPRequestHandler):
     def _send(self, code, ct, b):
         self.send_response(code); self.send_header("Content-Type", ct); self.end_headers()
         self.wfile.write(b.encode() if isinstance(b, str) else b)
+    def _require_auth(self):
+        try:
+            return authenticate_headers(self.headers)
+        except AuthError as exc:
+            self._send(exc.status, "application/json", json.dumps({"error": exc.message}))
+            return None
     def do_OPTIONS(self):
         if get_engine().handle(self, "OPTIONS", self.path):
             return
@@ -781,9 +787,13 @@ class H(BaseHTTPRequestHandler):
                 return self._send(200, "text/html; charset=utf-8", open(smoke, "r", encoding="utf-8").read())
             return self._send(404, "text/plain", "oauth_smoke.html not found")
         if path == "/api/connectors":
+            if self._require_auth() is None:
+                return
             user = urllib.parse.parse_qs(parsed.query).get("user", ["default"])[0]
             return self._send(200, "application/json", json.dumps({"connectors": get_connectors().status_list(user=user)}))
         if path == "/api/approvals":
+            if self._require_auth() is None:
+                return
             return self._send(200, "application/json", json.dumps({"approvals": HITL.list_pending()}))
         m_cb = re.fullmatch(r"/api/connectors/([^/]+)/auth/callback", path)
         if m_cb:
@@ -857,6 +867,8 @@ class H(BaseHTTPRequestHandler):
         path = parsed.path
         m_dis = re.fullmatch(r"/api/connectors/([^/]+)/disconnect", path)
         if m_dis:
+            if self._require_auth() is None:
+                return
             cid = m_dis.group(1)
             user = urllib.parse.parse_qs(parsed.query).get("user", ["default"])[0]
             mgr = get_connectors()
@@ -880,6 +892,9 @@ class H(BaseHTTPRequestHandler):
         if get_engine().handle(self, "POST", self.path):
             return
         path = urllib.parse.urlsplit(self.path).path
+        if path.startswith("/api/"):
+            if self._require_auth() is None:
+                return
         n = int(self.headers.get("Content-Length", 0))
         d = json.loads(self.rfile.read(n) or b"{}")
         m_key = re.fullmatch(r"/api/connectors/([^/]+)/key", path)
