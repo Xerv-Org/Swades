@@ -229,6 +229,23 @@ class RoutineStore:
         notify_mode = str(data.get("notify_mode") or "always").strip()
         if notify_mode not in ("always", "on_change", "silent"):
             raise RoutineError("invalid_notify_mode", "notify_mode must be always, on_change, or silent", 400)
+        git_isolation = str(data.get("git_isolation") or "none").strip()
+        if git_isolation not in ("none", "worktree"):
+            raise RoutineError("invalid_git_isolation", "git_isolation must be none or worktree", 400)
+        origin = str(data.get("origin") or "user").strip()
+        if origin not in ("user", "agent"):
+            origin = "user"
+        spawn_depth = max(0, int(data.get("spawn_depth") or 0))
+        if origin == "agent" or spawn_depth > 0:
+            if spawn_depth >= 3:
+                raise RoutineError("spawn_depth_exceeded", "max routine spawn_depth (3) reached", 400)
+            with self._lock:
+                enabled_ws = sum(
+                    1 for item in self._load(owner_id).values()
+                    if item.get("workspace_id") == workspace_id and item.get("enabled")
+                )
+            if enabled_ws >= 10:
+                raise RoutineError("routine_limit_reached", "max enabled routines (10) per workspace reached", 400)
 
         mode = str(data.get("mode") or "auto")
         if mode not in ("auto", "plan"):
@@ -257,6 +274,9 @@ class RoutineStore:
             "target_mode": target_mode,
             "target_workspace_id": target_ws_id,
             "notify_mode": notify_mode,
+            "git_isolation": git_isolation,
+            "origin": origin,
+            "spawn_depth": spawn_depth,
             "webhook_secret": secret,
             "prompt": prompt,
             "mode": mode,
@@ -348,6 +368,11 @@ class RoutineStore:
                 if nmd not in ("always", "on_change", "silent"):
                     raise RoutineError("invalid_notify_mode", "invalid notify_mode", 400)
                 r["notify_mode"] = nmd
+            if "git_isolation" in patch:
+                gi = str(patch["git_isolation"] or "").strip()
+                if gi not in ("none", "worktree"):
+                    raise RoutineError("invalid_git_isolation", "invalid git_isolation", 400)
+                r["git_isolation"] = gi
             if "cron" in patch and (r.get("trigger_mode") or r.get("trigger_type")) == "cron":
                 parse_cron(patch["cron"])
                 r["cron"] = str(patch["cron"]).strip()
@@ -485,6 +510,8 @@ class RoutineStore:
                     "routine_name": r_copy["name"],
                     "target_mode": tmode,
                     "notify_mode": r_copy.get("notify_mode") or "always",
+                    "git_isolation": r_copy.get("git_isolation") or "none",
+                    "spawn_depth": int(r_copy.get("spawn_depth") or 0) + 1,
                 },
             )
             status = "completed" if (tm == "once" and from_scheduler) else "triggered"

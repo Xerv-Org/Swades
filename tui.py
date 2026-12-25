@@ -98,9 +98,125 @@ def _banner(cfg):
             print(f"  {row}")
         for line in panel:
             print(f" {line}")
-    print(f"\n{D}  /help  /browser  /jobs  /stop  /provider  /models  /model  /key  /url  /mode  /undo  /clear  /exit{R}\n")
+    print(f"\n{D}  /help  /browser  /jobs  /stop  /routines  /schedule  /routine  /provider  /models  /model  /key  /url  /mode  /undo  /clear  /exit{R}\n")
     if not cfg.model or not cfg.key:
         print(f"{C}  ! Set /provider, /key <api_key>, and /model <#|name> first.{R}\n")
+
+def _daemon_req(method, path, body=None):
+    base = (os.environ.get("SWADES_DAEMON_URL") or "http://127.0.0.1:6081").rstrip("/")
+    tok = os.environ.get("SWADES_API_TOKEN") or ""
+    hdrs = {"Content-Type": "application/json"}
+    if tok:
+        hdrs["Authorization"] = f"Bearer {tok}"
+    data = json.dumps(body).encode("utf-8") if body is not None else None
+    req = urllib.request.Request(f"{base}{path}", data=data, headers=hdrs, method=method)
+    with urllib.request.urlopen(req, timeout=5) as r:
+        return json.loads(r.read().decode("utf-8") or "{}")
+
+
+def _daemon_ws_id(cfg):
+    if os.environ.get("SWADES_WORKSPACE_ID"):
+        return os.environ["SWADES_WORKSPACE_ID"]
+    wss = (_daemon_req("GET", "/v1/workspaces").get("workspaces") or [])
+    root_s = str(cfg.root)
+    for w in wss:
+        if w.get("root") == root_s:
+            return w["id"]
+    if wss:
+        return wss[0]["id"]
+    created = _daemon_req("POST", "/v1/workspaces", {"name": cfg.root.name or "tui"})
+    return created["id"]
+
+
+def _poll_tui_routines(cfg, seen):
+    try:
+        wid = _daemon_ws_id(cfg)
+        runs = (_daemon_req("GET", f"/v1/workspaces/{wid}/runs?limit=10").get("runs") or [])
+        for r in runs:
+            rid = r.get("id")
+            if r.get("source") == "routine" and not r.get("suppressed") and r.get("status") in ("done", "error") and rid not in seen:
+                seen.add(rid)
+                br = f" (branch: {r['git_branch']})" if r.get("git_branch") else ""
+                print(f"\n{C}⏱ [routine] {r.get('routine_name') or r.get('routine_id')} {r.get('status')}{br}{R}")
+    except Exception:
+        pass
+
+
+def _parse_sec(spec):
+    m = re.fullmatch(r"(\d+)\s*(s|m|h)?", str(spec or "").strip(), re.I)
+    if not m:
+        return None
+    n, u = int(m.group(1)), (m.group(2) or "s").lower()
+    return n * (3600 if u == "h" else 60 if u == "m" else 1)
+
+
+def _cmd_routines(cfg):
+    try:
+        wid = _daemon_ws_id(cfg)
+        rts = (_daemon_req("GET", f"/v1/workspaces/{wid}/routines").get("routines") or [])
+        if not rts:
+            print(f"{D}  No routines in workspace {wid}.{R}")
+            return
+        for r in rts:
+            tm = r.get("trigger_mode") or r.get("trigger_type")
+            spec = r.get("cron") if tm == "cron" else (f"{r.get('delay_seconds')}s" if tm == "once" else (f"{r.get('interval_sec')}s" if tm == "interval" else tm))
+            st = r.get("last_status") or ("enabled" if r.get("enabled") else "paused")
+            print(f"  {r['id']}  {r.get('name',''):18.18}  {tm}:{spec}  {r.get('target_mode','same_space')}  git={r.get('git_isolation','none')}  [{st}]")
+    except Exception as exc:
+        print(f"{E}✗ Daemon unavailable ({exc}){R}")
+
+
+def _cmd_schedule(cfg, arg):
+    parts = arg.split(None, 2)
+    if len(parts) < 3 or parts[0].lower() not in ("once", "cron", "interval"):
+        print(f"{Y}Usage: /schedule <once|cron|interval> <spec> <prompt>  (e.g. /schedule once 30s pytest){R}")
+        return
+    tm, spec, prompt = parts[0].lower(), parts[1], parts[2]
+    if tm == "cron":
+        cron_parts = arg.split(None, 6)
+        if len(cron_parts) < 7:
+            print(f"{Y}Usage: /schedule cron <m h dom mon dow> <prompt>{R}")
+            return
+        spec = " ".join(cron_parts[1:6])
+        prompt = cron_parts[6]
+    payload = {"name": prompt[:24], "trigger_mode": tm, "prompt": prompt}
+    if (cfg.root / ".git").exists():
+        payload["git_isolation"] = "worktree"
+    if tm == "cron":
+        payload["cron"] = spec
+    else:
+        secs = _parse_sec(spec)
+        if not secs:
+            print(f"{E}✗ Invalid duration '{spec}' (use e.g. 30s, 5m, 1h){R}")
+            return
+        payload["delay_seconds" if tm == "once" else "interval_sec"] = secs
+    try:
+        wid = _daemon_ws_id(cfg)
+        res = _daemon_req("POST", f"/v1/workspaces/{wid}/routines", payload)
+        print(f"{G}✓ Scheduled {res['id']} ({tm}, git={res.get('git_isolation','none')}){R}")
+    except Exception as exc:
+        print(f"{E}✗ {exc}{R}")
+
+
+def _cmd_routine_ctl(arg):
+    parts = arg.split(None, 1)
+    if len(parts) < 2 or parts[0].lower() not in ("run", "pause", "resume", "delete"):
+        print(f"{Y}Usage: /routine <run|pause|resume|delete> <id>{R}")
+        return
+    act, rid = parts[0].lower(), parts[1].strip()
+    try:
+        if act == "run":
+            res = _daemon_req("POST", f"/v1/routines/{rid}/trigger")
+            print(f"{G}✓ Triggered {rid} (run_id={res.get('run_id', 'skipped')}){R}")
+        elif act == "delete":
+            _daemon_req("DELETE", f"/v1/routines/{rid}")
+            print(f"{G}✓ Deleted {rid}{R}")
+        else:
+            _daemon_req("PATCH", f"/v1/routines/{rid}", {"enabled": act == "resume"})
+            print(f"{G}✓ {act.capitalize()}d {rid}{R}")
+    except Exception as exc:
+        print(f"{E}✗ {exc}{R}")
+
 
 def _fmt_event(line):
     if line.startswith("=== cycle "):
@@ -237,8 +353,10 @@ def chat(m, cfg, meter, sessions, replace):
         for line in str(text).splitlines():
             if not (line.startswith("plugin ") and " skipped: " in line):
                 print(_fmt_event(line), flush=True)
+    seen_rt_runs = set()
     try:
       while True:
+        _poll_tui_routines(cfg, seen_rt_runs)
         try:
             task = input(f"{B}{C}swades>{R} ").strip()
         except (EOFError, KeyboardInterrupt):
@@ -252,7 +370,13 @@ def chat(m, cfg, meter, sessions, replace):
             if cmd in ("/exit", "/quit"):
                 break
             if cmd == "/help":
-                print(f"{D}  /browser <task>  Run task async in browser_mcp (non-blocking)\n  /jobs            List background /browser jobs\n  /stop            Take over active /browser job (Browser: you took over)\n  /provider <name> groq, openrouter, gemini, ollama\n  /models          List & pick available models\n  /model <#|name>  Select model by number or name\n  /key <api_key>   Validate & save API key\n  /url <base_url>  Set OpenAI-compatible base URL\n  /mode <fast|strict>  Toggle fast vs plan+critic\n  /undo            Restore last checkpoint\n  /clear           Reset conversation session\n  /exit            Quit Swades{R}")
+                print(f"{D}  /browser <task>  Run task async in browser_mcp (non-blocking)\n  /jobs            List background /browser jobs\n  /stop            Take over active /browser job (Browser: you took over)\n  /routines        List always-on routines in current workspace\n  /schedule <once|cron|interval> <spec> <prompt>  Create a routine\n  /routine <run|pause|resume|delete> <id>  Control a routine\n  /provider <name> groq, openrouter, gemini, ollama\n  /models          List & pick available models\n  /model <#|name>  Select model by number or name\n  /key <api_key>   Validate & save API key\n  /url <base_url>  Set OpenAI-compatible base URL\n  /mode <fast|strict>  Toggle fast vs plan+critic\n  /undo            Restore last checkpoint\n  /clear           Reset conversation session\n  /exit            Quit Swades{R}")
+            elif cmd == "/routines":
+                _cmd_routines(cfg)
+            elif cmd == "/schedule":
+                _cmd_schedule(cfg, arg)
+            elif cmd == "/routine":
+                _cmd_routine_ctl(arg)
             elif cmd == "/browser":
                 if not arg:
                     print(f"{Y}Usage: /browser <task>{R}")

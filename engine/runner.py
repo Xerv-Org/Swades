@@ -14,7 +14,7 @@ import uuid
 import zipfile
 from pathlib import Path
 
-from engine.git_ops import get_diff, isolate_run_branch
+from engine.git_ops import cleanup_worktree, create_worktree, get_diff, isolate_run_branch
 from engine.profiles import discover_installed_plugins, resolve_profile
 from engine.workspaces import WorkspaceError, atomic_write_json
 
@@ -207,9 +207,9 @@ class RunManager:
 
         return ws, release
 
-    def _build_sub_env(self, ws, prof_info):
+    def _build_sub_env(self, ws, prof_info, run=None):
         env = {k: v for k, v in os.environ.items() if k not in SENSITIVE_ENV}
-        env["AGENT_ROOT"] = ws["root"]
+        env["AGENT_ROOT"] = (run or {}).get("worktree_path") or ws["root"]
         env["AGENT_HOME"] = ws["home"]
         env["AGENT_PLUGINS"] = ",".join(prof_info["plugins"])
         env["AGENT_PLUGIN_TOOLS"] = str(prof_info["plugin_tools"])
@@ -218,6 +218,7 @@ class RunManager:
         env["SWADES_ENGINE_HOME"] = str(self.workspaces.engine_home)
         env["SWADES_OWNER_ID"] = ws["owner_id"]
         env["SWADES_WORKSPACE_ID"] = ws["id"]
+        env["SWADES_ROUTINE_DEPTH"] = str((run or {}).get("spawn_depth") or 0)
         env["PYTHONUNBUFFERED"] = "1"
         env["PYTHONDONTWRITEBYTECODE"] = "1"
         if ws.get("budget_usd") is not None:
@@ -296,8 +297,12 @@ class RunManager:
                     cur["result"] = "\n".join(stdout_lines or stderr_lines)[-4000:]
                     st = "done" if rc == 0 else "error"
 
-                cur["diff_summary"] = get_diff(ws["root"], ws.get("has_git", False))
-                cur["artifacts"] = _diff_artifacts(ws["root"], pre_snap or {}) if pre_snap is not None else []
+                eff_root = run.get("worktree_path") or ws["root"]
+                cur["diff_summary"] = get_diff(eff_root, ws.get("has_git", False))
+                cur["artifacts"] = _diff_artifacts(eff_root, pre_snap or {}) if pre_snap is not None else []
+                if run.get("worktree_path"):
+                    wt_res = cleanup_worktree(ws["root"], run["worktree_path"], branch_name=run.get("git_branch"))
+                    cur["git_branch"] = wt_res.get("branch", "")
                 if run["mode"] == "plan" and rc == 0 and st in ("plan", "done"):
                     cur["status"] = "awaiting_approval"
                 elif rc == 0:
@@ -391,7 +396,16 @@ class RunManager:
             installed = discover_installed_plugins(self.plugin_dir)
             prof_info = resolve_profile(prompt, profile, ws, installed, requested_plugins=plugins)
             active_branch = ws.get("active_branch") or ""
-            if ws.get("has_git") and prof_info["profile"] in ("code", "hybrid") and mode == "auto" and isolate_branch:
+            git_branch = ""
+            worktree_path = ""
+            has_git_repo = bool(ws.get("has_git")) or (Path(ws["root"]) / ".git").exists()
+            if (meta or {}).get("git_isolation") == "worktree" and has_git_repo:
+                slug = re.sub(r"[^a-z0-9_-]+", "-", str((meta or {}).get("routine_name") or "task").lower()).strip("-")[:24] or run_id
+                wt_branch = f"swades/auto-{slug}-{int(time.time())}"
+                wt_dir = Path(ws["home"]) / "worktrees" / run_id
+                git_branch, worktree_path = create_worktree(ws["root"], wt_branch, wt_dir)
+                active_branch = git_branch
+            elif ws.get("has_git") and prof_info["profile"] in ("code", "hybrid") and mode == "auto" and isolate_branch:
                 active_branch = isolate_run_branch(ws["root"], run_id, branch_name=branch or None)
                 ws = self.workspaces.update_workspace(owner_id, workspace_id, active_branch=active_branch)
 
@@ -432,8 +446,11 @@ class RunManager:
                 "target_mode": (meta or {}).get("target_mode", ""),
                 "notify_mode": (meta or {}).get("notify_mode", "always"),
                 "suppressed": bool((meta or {}).get("suppressed", False)),
+                "git_branch": git_branch,
+                "worktree_path": worktree_path,
+                "spawn_depth": int((meta or {}).get("spawn_depth") or 0),
             }
-            pre_snap = _snapshot_workspace(ws["root"])
+            pre_snap = _snapshot_workspace(worktree_path or ws["root"])
             self._save_run(run)
             self.workspaces.update_workspace(owner_id, workspace_id, active_run_id=run_id)
             self._emit_event(run, "started", {
@@ -442,7 +459,7 @@ class RunManager:
                 "resolved_plugins": run["resolved_plugins"],
                 "branch": active_branch,
             })
-            sub_env = self._build_sub_env(ws, prof_info)
+            sub_env = self._build_sub_env(ws, prof_info, run=run)
             self._spawn_worker(run, ws, cli_args, sub_env, release_fn, pre_snap=pre_snap)
             return run
         except Exception:

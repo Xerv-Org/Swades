@@ -281,6 +281,63 @@ class TestRoutines(unittest.TestCase):
         c_bad, _ = self._req("PATCH", "/v1/routines/rt-p1", {"target_mode": "same_space"}, token=tb)
         self.assertEqual(c_bad, 404)
 
+    def test_13_git_worktree_isolation_leaves_main_untouched(self):
+        import subprocess
+        _, ws = self._req("POST", "/v1/workspaces", {"id": "ws-wt", "init_git": True})
+        root = Path(ws["root"])
+        (root / "app.py").write_text("print('v1')\n", encoding="utf-8")
+        subprocess.run(["git", "add", "-A"], cwd=root, check=True, capture_output=True)
+        subprocess.run(["git", "-c", "user.name=Dev", "-c", "user.email=dev@local", "commit", "-m", "init"], cwd=root, check=True, capture_output=True)
+        # Simulate developer actively editing a dirty file on main
+        (root / "dev_wip.txt").write_text("wip\n", encoding="utf-8")
+
+        old_main = self.runner.main_script
+        wt_main = self.base / "wt_main.py"
+        wt_main.write_text(
+            "import json, os\nfrom pathlib import Path\n"
+            "Path(os.environ['AGENT_ROOT'], 'auto_fix.py').write_text('fixed=1\\n')\n"
+            "print(json.dumps({'status': 'done', 'result': 'fixed', 'session_id': 'w1'}))\n",
+            encoding="utf-8",
+        )
+        try:
+            self.runner.main_script = wt_main
+            self._req("POST", "/v1/workspaces/ws-wt/routines", {
+                "id": "rt-wt", "name": "nightly_tests", "trigger_mode": "once",
+                "delay_seconds": 60, "git_isolation": "worktree", "prompt": "fix tests",
+            })
+            _, trig = self._req("POST", "/v1/routines/rt-wt/trigger")
+            run = self._wait_run(trig["run_id"])
+            self.assertTrue(run["git_branch"].startswith("swades/auto-"))
+            self.assertFalse((root / "auto_fix.py").exists())
+            self.assertEqual((root / "dev_wip.txt").read_text(encoding="utf-8"), "wip\n")
+            br = subprocess.run(["git", "rev-parse", "--abbrev-ref", "HEAD"], cwd=root, check=True, capture_output=True, text=True).stdout.strip()
+            self.assertEqual(br, "main")
+            show = subprocess.run(["git", "show", f"{run['git_branch']}:auto_fix.py"], cwd=root, check=True, capture_output=True, text=True).stdout
+            self.assertIn("fixed=1", show)
+        finally:
+            self.runner.main_script = old_main
+
+    def test_14_agent_spawn_depth_and_limit_guardrails(self):
+        self._req("POST", "/v1/workspaces", {"id": "ws-guard"})
+        c_dep, e_dep = self._req("POST", "/v1/workspaces/ws-guard/routines", {
+            "id": "rt-deep", "trigger_mode": "once", "delay_seconds": 10,
+            "prompt": "hi", "origin": "agent", "spawn_depth": 3,
+        })
+        self.assertEqual(c_dep, 400)
+        self.assertEqual(e_dep["error"]["code"], "spawn_depth_exceeded")
+        for i in range(10):
+            c_ok, _ = self._req("POST", "/v1/workspaces/ws-guard/routines", {
+                "id": f"rt-g{i}", "trigger_mode": "once", "delay_seconds": 60,
+                "prompt": "hi", "origin": "agent", "spawn_depth": 0,
+            })
+            self.assertEqual(c_ok, 201)
+        c_lim, e_lim = self._req("POST", "/v1/workspaces/ws-guard/routines", {
+            "id": "rt-g10", "trigger_mode": "once", "delay_seconds": 60,
+            "prompt": "hi", "origin": "agent", "spawn_depth": 0,
+        })
+        self.assertEqual(c_lim, 400)
+        self.assertEqual(e_lim["error"]["code"], "routine_limit_reached")
+
 
 if __name__ == "__main__":
     unittest.main()

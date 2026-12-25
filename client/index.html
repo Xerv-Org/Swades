@@ -718,7 +718,18 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
         await api(`/v1/routines/${encodeURIComponent(rt.id)}`, { method: "DELETE" });
         delete state.routineCache[rt.id]; card.remove(); refreshRoutineBadge();
       };
-      card.append(schedPill, tgtPill, ntfPill, runBtn, pauseBtn, delBtn);
+      if (rt.git_isolation === "worktree" || (state.curWs && state.curWs.has_git)) {
+        const giPill = el("button", "rt-pill", rt.git_isolation === "worktree" ? "🌿 worktree" : "🌿 main");
+        giPill.type = "button"; giPill.title = "Toggle git worktree isolation";
+        giPill.onclick = async () => {
+          const next = rt.git_isolation === "worktree" ? "none" : "worktree";
+          const upd = await api(`/v1/routines/${encodeURIComponent(rt.id)}`, { method: "PATCH", body: JSON.stringify({ git_isolation: next }) });
+          state.routineCache[rt.id] = upd; render(upd);
+        };
+        card.append(schedPill, tgtPill, ntfPill, giPill, runBtn, pauseBtn, delBtn);
+      } else {
+        card.append(schedPill, tgtPill, ntfPill, runBtn, pauseBtn, delBtn);
+      }
     };
     if (state.routineCache[rtId]) render(state.routineCache[rtId]);
     else {
@@ -763,7 +774,8 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
     av.src = "/client/mascot.jpg"; av.alt = "Swades";
     const body = el("div", "ai-body");
     if (run.source === "routine") {
-      body.appendChild(el("div", "rt-badge", `⏱ ${run.routine_name || "Routine"}`));
+      const br = run.git_branch ? ` • ${run.git_branch}` : "";
+      body.appendChild(el("div", "rt-badge", `⏱ ${run.routine_name || "Routine"}${br}`));
     }
 
     if (run.status === "running") {

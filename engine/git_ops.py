@@ -89,6 +89,34 @@ def isolate_run_branch(root, run_id, branch_name=None):
     return target
 
 
+def create_worktree(root, branch_name, worktree_path):
+    target = validate_branch(branch_name)
+    wt = Path(worktree_path)
+    wt.parent.mkdir(parents=True, exist_ok=True)
+    res = _git(root, "worktree", "add", "-b", target, str(wt), "HEAD")
+    if res.returncode != 0:
+        raise GitError("git_worktree_failed", (res.stderr or res.stdout).strip()[:400], 500)
+    return target, str(wt)
+
+
+def cleanup_worktree(root, worktree_path, branch_name=None):
+    wt = Path(worktree_path)
+    if not wt.exists():
+        return {"kept": False, "branch": branch_name or ""}
+    st = _git(wt, "status", "--short")
+    dirty = bool((st.stdout or "").strip())
+    if dirty:
+        _git(wt, "add", "-A")
+        _git(wt, "-c", "user.name=Swades", "-c", "user.email=swades@local", "commit", "-m", "swades: auto-routine changes")
+    ahead = _git(root, "rev-list", "--count", f"HEAD..{branch_name}") if branch_name else None
+    has_commits = bool(ahead and ahead.returncode == 0 and int((ahead.stdout or "0").strip() or "0") > 0)
+    _git(root, "worktree", "remove", "--force", str(wt))
+    if not dirty and not has_commits and branch_name:
+        _git(root, "branch", "-D", branch_name)
+        return {"kept": False, "branch": ""}
+    return {"kept": True, "branch": branch_name or ""}
+
+
 def get_diff(root, has_git):
     if not has_git or not (Path(root) / ".git").exists():
         return {"has_git": False, "diff": None, "stat": None, "truncated": False}

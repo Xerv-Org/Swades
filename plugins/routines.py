@@ -14,6 +14,7 @@ PROMPT = (
     "For recurring schedules ('every morning at 8am', 'every 5 minutes') set trigger_mode='cron' or 'interval'. "
     "If the user says 'in a new chat/space', set target_mode='new_space'. "
     "If the user says 'only tell me if...', set notify_mode='on_change' and instruct the scheduled prompt to reply '[SILENT]' when nothing requires attention. "
+    "When scheduling a code-editing or test-fixing routine inside a Git repository, set git_isolation='worktree' so you never touch the developer's active branch. "
     "Never tell the user to run schedule_routine manually."
 )
 
@@ -34,6 +35,9 @@ def setup(api):
             "prompt": str(a["prompt"]).strip(),
             "target_mode": str(a.get("target_mode") or "same_space").strip().lower(),
             "notify_mode": str(a.get("notify_mode") or "always").strip().lower(),
+            "git_isolation": str(a.get("git_isolation") or "none").strip().lower(),
+            "origin": "agent",
+            "spawn_depth": int(os.environ.get("SWADES_ROUTINE_DEPTH") or "0"),
         }
         if a.get("target_workspace_id"):
             payload["target_workspace_id"] = str(a["target_workspace_id"]).strip()
@@ -97,6 +101,7 @@ def setup(api):
             "target_mode": api.opt(),
             "target_workspace_id": api.opt(),
             "notify_mode": api.opt(),
+            "git_isolation": api.opt(),
         },
         schedule_routine,
     )
