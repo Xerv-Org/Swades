@@ -423,6 +423,10 @@ pre{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;line-
     } catch (e) {
       if (e.status === 409 && e.data && e.data.error && e.data.error.details && e.data.error.details.active_run_id) {
         attachRun(e.data.error.details.active_run_id);
+      } else if (e.status === 401) {
+        $("cfgUrl").value = state.url;
+        $("cfgToken").value = state.token;
+        $("authModal").classList.add("open");
       } else {
         alert(e.message);
       }
@@ -485,7 +489,16 @@ pre{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;line-
         }
         pIn.value = "";
         loadRoutinesList(listBox);
-      } catch (e) { alert(e.message); }
+      } catch (e) {
+      if (e.status === 401) {
+        $("wsModal").classList.remove("open");
+        $("cfgUrl").value = state.url;
+        $("cfgToken").value = state.token;
+        $("authModal").classList.add("open");
+      } else {
+        alert(e.message);
+      }
+    }
     };
     form.append(nameIn, trigSel, schedIn, pIn, addBtn, secretBox);
 
@@ -559,7 +572,16 @@ pre{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;line-
       $("newWsName").value = ""; $("newWsRepo").value = "";
       await loadWorkspaces();
       selectWorkspace(ws.id);
-    } catch (e) { alert(e.message); }
+    } catch (e) {
+      if (e.status === 401) {
+        $("wsModal").classList.remove("open");
+        $("cfgUrl").value = state.url;
+        $("cfgToken").value = state.token;
+        $("authModal").classList.add("open");
+      } else {
+        alert(e.message);
+      }
+    }
   };
 
   if (!state.token) {
