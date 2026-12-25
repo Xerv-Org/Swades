@@ -38,19 +38,22 @@ def setup(api):
     hitl = ApprovalQueue()
     mgr = ConnectorManager(specs=specs, vault=vault, hitl=hitl, env_fn=api.env)
 
+    def _user():
+        return os.environ.get("SWADES_OWNER_ID") or "default"
+
     def connector_list(a):
         cid = str(a.get("connector") or "").strip()
         try:
             if cid:
-                return json.dumps(mgr.list_tools(cid), ensure_ascii=False)
-            return json.dumps(mgr.status_list(), ensure_ascii=False)
+                return json.dumps(mgr.list_tools(cid, user=_user()), ensure_ascii=False)
+            return json.dumps(mgr.status_list(user=_user()), ensure_ascii=False)
         except TransportError as exc:
             raise api.ToolError(str(exc))
 
     def connector_enable(a):
         cid = str(a["connector"]).strip()
         try:
-            tools = mgr.list_tools(cid)
+            tools = mgr.list_tools(cid, user=_user())
             return json.dumps({"connector": cid, "tools": tools}, ensure_ascii=False)
         except TransportError as exc:
             raise api.ToolError(str(exc))
@@ -69,7 +72,7 @@ def setup(api):
         else:
             args = {}
         try:
-            res = mgr.call_tool(cid, tool, args)
+            res = mgr.call_tool(cid, tool, args, user=_user())
         except TransportError as exc:
             raise api.ToolError(str(exc))
         if res.get("status") == "approval_required":

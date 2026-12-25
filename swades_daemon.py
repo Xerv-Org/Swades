@@ -787,14 +787,19 @@ class H(BaseHTTPRequestHandler):
                 return self._send(200, "text/html; charset=utf-8", open(smoke, "r", encoding="utf-8").read())
             return self._send(404, "text/plain", "oauth_smoke.html not found")
         if path == "/api/connectors":
-            if self._require_auth() is None:
+            owner = self._require_auth()
+            if owner is None:
                 return
-            user = urllib.parse.parse_qs(parsed.query).get("user", ["default"])[0]
+            user = owner if os.environ.get("SWADES_JWT_SECRET") else urllib.parse.parse_qs(parsed.query).get("user", ["default"])[0]
             return self._send(200, "application/json", json.dumps({"connectors": get_connectors().status_list(user=user)}))
         if path == "/api/approvals":
-            if self._require_auth() is None:
+            owner = self._require_auth()
+            if owner is None:
                 return
-            return self._send(200, "application/json", json.dumps({"approvals": HITL.list_pending()}))
+            items = HITL.list_pending()
+            if os.environ.get("SWADES_JWT_SECRET"):
+                items = [a for a in items if a.get("user") == owner]
+            return self._send(200, "application/json", json.dumps({"approvals": items}))
         m_cb = re.fullmatch(r"/api/connectors/([^/]+)/auth/callback", path)
         if m_cb:
             cid = m_cb.group(1)
@@ -867,10 +872,11 @@ class H(BaseHTTPRequestHandler):
         path = parsed.path
         m_dis = re.fullmatch(r"/api/connectors/([^/]+)/disconnect", path)
         if m_dis:
-            if self._require_auth() is None:
+            owner = self._require_auth()
+            if owner is None:
                 return
             cid = m_dis.group(1)
-            user = urllib.parse.parse_qs(parsed.query).get("user", ["default"])[0]
+            user = owner if os.environ.get("SWADES_JWT_SECRET") else urllib.parse.parse_qs(parsed.query).get("user", ["default"])[0]
             mgr = get_connectors()
             sec = VAULT.get_secret(user, cid)
             revoke_url = (mgr.specs.get(cid, {}).get("oauth") or {}).get("revoke_url", "")
@@ -892,8 +898,10 @@ class H(BaseHTTPRequestHandler):
         if get_engine().handle(self, "POST", self.path):
             return
         path = urllib.parse.urlsplit(self.path).path
+        owner = "default"
         if path.startswith("/api/"):
-            if self._require_auth() is None:
+            owner = self._require_auth()
+            if owner is None:
                 return
         n = int(self.headers.get("Content-Length", 0))
         d = json.loads(self.rfile.read(n) or b"{}")
@@ -901,7 +909,7 @@ class H(BaseHTTPRequestHandler):
         if m_key:
             cid = m_key.group(1)
             mgr = get_connectors()
-            user = d.get("user", "default")
+            user = owner if os.environ.get("SWADES_JWT_SECRET") else d.get("user", "default")
             key_val = str(d.get("api_key") or d.get("token") or "").strip()
             if not key_val:
                 return self._send(400, "application/json", "{\"error\":\"api_key required\"}")
@@ -919,7 +927,7 @@ class H(BaseHTTPRequestHandler):
                 return self._send(400, "application/json", json.dumps({"error": f"OAuth client_id not configured for {cid}. Set its env var in .env (e.g. GOOGLE_OAUTH_CLIENT_ID)."}))
             st = uuid.uuid4().hex
             verifier, challenge = generate_pkce()
-            user = d.get("user", "default")
+            user = owner if os.environ.get("SWADES_JWT_SECRET") else d.get("user", "default")
             redir = d.get("redirect_uri") or f"http://127.0.0.1:{PORT}/api/connectors/{cid}/auth/callback"
             VAULT.save_oauth_state(st, cid, user, verifier, redir)
             qs = urllib.parse.urlencode({
