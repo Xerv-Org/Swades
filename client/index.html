@@ -245,6 +245,8 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
     activeRunId: "",
     sseAbort: null,
     drawerTab: null,
+    openLogs: {},
+    openDetails: {},
   };
 
   function el(tag, cls, text) {
@@ -506,16 +508,17 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
     const body = el("div", "ai-body");
 
     if (run.status === "running") {
+      const isOpen = !!state.openLogs[run.id];
       const pill = el("button", "think-pill"); pill.type = "button";
       const chev = icon("chevron", 14); chev.classList.add("chev");
+      if (isOpen) chev.classList.add("open");
       pill.append(el("span", "shimmer", livingPhase(run.logs)), chev);
-      let logBox = null;
       pill.onclick = () => {
-        chev.classList.toggle("open");
-        if (!logBox) { logBox = el("pre", "log-pre", (run.logs || []).join("\n") || "Starting…"); body.appendChild(logBox); }
-        else { logBox.remove(); logBox = null; }
+        state.openLogs[run.id] = !state.openLogs[run.id];
+        renderRunTurn(run);
       };
       body.appendChild(pill);
+      if (isOpen) body.appendChild(el("pre", "log-pre", (run.logs || []).join("\n") || "Starting…"));
     }
 
     if (run.status === "awaiting_approval") {
@@ -564,21 +567,21 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
       };
       acts.append(vc, undo);
     }
-    if (run.ledger || (run.logs && run.logs.length)) {
+    if (run.status !== "running" && (run.ledger || (run.logs && run.logs.length))) {
       const detBtn = el("button", "ghost sm", "Details"); detBtn.type = "button";
-      let detBox = null;
-      const showDet = () => {
-        const l = run.ledger || {};
-        const lines = [`profile: ${run.resolved_profile || "-"} • tokens: ${l.tokens_in || 0} in / ${l.tokens_out || 0} out • exit: ${run.exit_code ?? "-"}`];
-        if (run.logs && run.logs.length) lines.push(run.logs.join("\n"));
-        detBox = el("pre", "log-pre", lines.join("\n\n"));
-        body.appendChild(detBox);
+      detBtn.onclick = () => {
+        state.openDetails[run.id] = !state.openDetails[run.id];
+        renderRunTurn(run);
       };
-      detBtn.onclick = () => { if (!detBox) showDet(); else { detBox.remove(); detBox = null; } };
       acts.appendChild(detBtn);
-      if (state.devMode && run.status !== "running") showDet();
     }
     if (acts.children.length) body.appendChild(acts);
+    if (run.status !== "running" && (state.openDetails[run.id] || state.devMode) && (run.ledger || (run.logs && run.logs.length))) {
+      const l = run.ledger || {};
+      const lines = [`profile: ${run.resolved_profile || "-"} • tokens: ${l.tokens_in || 0} in / ${l.tokens_out || 0} out • exit: ${run.exit_code ?? "-"}`];
+      if (run.logs && run.logs.length) lines.push(run.logs.join("\n"));
+      body.appendChild(el("pre", "log-pre", lines.join("\n\n")));
+    }
 
     row.append(av, body);
     ai.appendChild(row);
