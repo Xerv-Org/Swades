@@ -1361,12 +1361,23 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
     }
     for (const r of list) {
       const c = el("div", "card");
-      c.append(el("b", "", r.name), el("div", "", r.trigger_type === "cron" ? r.cron : (r.trigger_type === "interval" ? `Every ${r.interval_sec}s` : "Webhook")));
+      const schedTxt = r.trigger_type === "cron" ? r.cron : (r.trigger_type === "interval" ? `Every ${r.interval_sec}s` : "Webhook");
+      const statTxt = r.last_run_id ? `${schedTxt} • ${r.runs_today || 1} runs (${r.last_status || "done"})` : schedTxt;
+      c.append(el("b", "", r.name), el("div", "meta", statTxt));
       const acts = el("div", "actions");
       const tog = el("button", "sm", r.enabled ? "Pause" : "Resume");
       tog.onclick = async () => { await api(`/v1/routines/${encodeURIComponent(r.id)}`, { method: "PATCH", body: JSON.stringify({ enabled: !r.enabled }) }); loadRoutinesList(box); };
       const runNow = el("button", "sm primary", "Run");
       runNow.onclick = async () => { const rt = await api(`/v1/routines/${encodeURIComponent(r.id)}/trigger`, { method: "POST" }); if (rt.run_id) attachRun(rt.run_id); };
+      if (r.last_run_id) {
+        const lastBtn = el("button", "sm", "Last Output");
+        lastBtn.onclick = async () => {
+          const run = await api(`/v1/runs/${encodeURIComponent(r.last_run_id)}`);
+          if (run.status === "running") attachRun(run.id);
+          else renderRunTurn(run);
+        };
+        acts.append(lastBtn);
+      }
       const del = el("button", "sm danger", "Delete");
       del.onclick = async () => { await api(`/v1/routines/${encodeURIComponent(r.id)}`, { method: "DELETE" }); loadRoutinesList(box); };
       acts.append(tog, runNow, del);
