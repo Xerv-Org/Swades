@@ -93,6 +93,13 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
 .md li{margin:2px 0}
 .md a{color:var(--accent-copper);text-decoration:underline}
 .md code{font-family:'JetBrains Mono',ui-monospace,monospace;font-size:12.5px;background:var(--bg-surface);border:1px solid var(--border-hairline);padding:1px 5px;border-radius:6px}
+.md{font-weight:400;color:#e4e4e7}
+.md strong{font-weight:600;color:#ffffff}
+.md-table-wrap{overflow-x:auto;margin:8px 0;border:1px solid var(--border-hairline);border-radius:12px;background:#0c0c0f}
+.md-table{width:100%;border-collapse:collapse;font-size:13px;line-height:1.45}
+.md-table th,.md-table td{padding:8px 11px;border-bottom:1px solid var(--border-hairline);text-align:left;vertical-align:top}
+.md-table th{font-size:11.5px;font-weight:600;color:var(--text-secondary);background:rgba(255,255,255,.03);white-space:nowrap}
+.md-table tr:last-child td{border-bottom:0}
 .code-wrap{background:#0c0c0f;border:1px solid var(--border-hairline);border-radius:12px;overflow:hidden;margin:6px 0}
 .code-hdr{display:flex;align-items:center;justify-content:space-between;padding:6px 12px;border-bottom:1px solid var(--border-hairline);font-family:'JetBrains Mono',monospace;font-size:11px;letter-spacing:.04em;color:var(--text-secondary)}
 .code-wrap pre{padding:12px;font-family:'JetBrains Mono',monospace;font-size:12.5px;line-height:1.5;overflow-x:auto;color:#e4e4e7}
@@ -386,15 +393,20 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
   }
 
   function appendInlineMd(parent, text) {
-    const tokRe = /(`[^`]+`|\*\*[^*]+\*\*|\*[^*]+\*|\[[^\]]+\]\(https?:\/\/[^)]+\))/g;
+    const tokRe = /(`[^`]+`|\*\*[^*]+\*\*|\*[^*]+\*|\[[^\]]+\]\(https?:\/\/[^)]+\)|<https?:\/\/[^>]+>)/g;
     let last = 0, m;
     while ((m = tokRe.exec(text)) !== null) {
       if (m.index > last) parent.appendChild(document.createTextNode(text.slice(last, m.index)));
       const tok = m[0];
       if (tok.startsWith("`")) parent.appendChild(el("code", "", tok.slice(1, -1)));
-      else if (tok.startsWith("**")) parent.appendChild(el("strong", "", tok.slice(2, -2)));
-      else if (tok.startsWith("*")) parent.appendChild(el("em", "", tok.slice(1, -1)));
-      else {
+      else if (tok.startsWith("**")) { const st = el("strong"); appendInlineMd(st, tok.slice(2, -2)); parent.appendChild(st); }
+      else if (tok.startsWith("*")) { const em = el("em"); appendInlineMd(em, tok.slice(1, -1)); parent.appendChild(em); }
+      else if (tok.startsWith("<http")) {
+        const u = tok.slice(1, -1);
+        const a = el("a", "", u.length > 48 ? u.slice(0, 45) + "…" : u);
+        a.href = u; a.target = "_blank"; a.rel = "noopener noreferrer";
+        parent.appendChild(a);
+      } else {
         const lm = /^\[([^\]]+)\]\((https?:\/\/[^)]+)\)$/.exec(tok);
         if (lm) {
           const a = el("a", "", lm[1]);
@@ -407,13 +419,36 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
     if (last < text.length) parent.appendChild(document.createTextNode(text.slice(last)));
   }
 
+  function parseTableRow(line) {
+    return line.trim().replace(/^\||\|$/g, "").split("|").map((c) => c.trim());
+  }
+
   function renderMarkdown(text) {
     const root = el("div", "md");
     const lines = String(text || "").split("\n");
     let i = 0, ul = null;
     const flushUl = () => { if (ul) { root.appendChild(ul); ul = null; } };
+    const sepRe = /^\|?(\s*:?-{2,}:?\s*\|)+\s*:?-{2,}:?\s*\|?$/;
     while (i < lines.length) {
       const ln = lines[i];
+      if (ln.trim().startsWith("|") && i + 1 < lines.length && sepRe.test(lines[i + 1].trim())) {
+        flushUl();
+        const wrap = el("div", "md-table-wrap");
+        const tbl = el("table", "md-table");
+        const thead = el("thead"), htr = el("tr");
+        for (const cell of parseTableRow(ln)) { const th = el("th"); appendInlineMd(th, cell); htr.appendChild(th); }
+        thead.appendChild(htr); tbl.appendChild(thead);
+        const tbody = el("tbody");
+        i += 2;
+        while (i < lines.length && lines[i].trim().startsWith("|")) {
+          const tr = el("tr");
+          for (const cell of parseTableRow(lines[i])) { const td = el("td"); appendInlineMd(td, cell); tr.appendChild(td); }
+          tbody.appendChild(tr);
+          i++;
+        }
+        tbl.appendChild(tbody); wrap.appendChild(tbl); root.appendChild(wrap);
+        continue;
+      }
       if (ln.startsWith("```")) {
         flushUl();
         const lang = ln.slice(3).trim() || "text";
