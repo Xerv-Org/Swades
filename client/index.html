@@ -786,10 +786,11 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
     {
       match: (m, ext) => m === "text/html" || ext === "html" || ext === "htm",
       hasSource: true,
-      render: (blobUrl) => {
+      render: (_, text) => {
         const f = el("iframe", "art-frame");
         f.setAttribute("sandbox", "allow-scripts");
-        f.src = blobUrl;
+        const base = `<base href="${window.location.origin}/">`;
+        f.srcdoc = /<head\b[^>]*>/i.test(text) ? text.replace(/<head\b[^>]*>/i, (m) => m + base) : (base + text);
         return f;
       },
     },
