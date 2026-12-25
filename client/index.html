@@ -3,51 +3,66 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Swades Unified Engine</title>
+<title>Swades</title>
 <style>
-:root{--bg:#09090b;--card:#18181b;--card2:#111114;--border:#27272a;--text:#f4f4f5;--muted:#a1a1aa;--accent:#d97736;--ok:#22c55e;--bad:#ef4444;--warn:#f59e0b}
+:root{--bg:#09090b;--card:#141417;--card2:#1a1a1f;--border:rgba(255,255,255,.08);--text:#f4f4f5;--muted:#8e8e98;--accent:#d97736;--ok:#22c55e;--bad:#ef4444}
 *{box-sizing:border-box;margin:0;padding:0}
 html,body{height:100%;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;overflow:hidden}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-button,input,select,textarea{font:inherit;color:var(--text);background:var(--card2);border:1px solid var(--border);border-radius:10px;min-height:44px;padding:8px 12px}
-button{cursor:pointer;font-weight:600;background:var(--card);display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap}
-button.primary{background:var(--accent);border-color:var(--accent);color:#09090b}
-button.danger{background:rgba(239,68,68,.16);border-color:rgba(239,68,68,.45);color:#fca5a5}
-button.ok{background:rgba(34,197,94,.16);border-color:rgba(34,197,94,.45);color:#86efac}
-button.sm{min-height:36px;padding:5px 10px;font-size:12px}
-.app{display:grid;grid-template-columns:270px minmax(0,1fr) 0;height:100%;width:100%}
-.app.drawer-open{grid-template-columns:270px minmax(0,1fr) 360px}
-.sidebar,.drawer{background:var(--card2);border-right:1px solid var(--border);display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden}
+button,input,select,textarea{font:inherit;color:var(--text);background:var(--card);border:1px solid var(--border);border-radius:12px;min-height:44px;padding:8px 12px}
+button{cursor:pointer;font-weight:600;display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap}
+button.ghost{background:transparent;border-color:transparent;color:var(--muted)}
+button.ghost:hover{color:var(--text);background:rgba(255,255,255,.05)}
+button.primary{background:#f4f4f5;border-color:#f4f4f5;color:#09090b;font-weight:700}
+button.danger{background:rgba(239,68,68,.16);border-color:rgba(239,68,68,.4);color:#fca5a5}
+button.sm{min-height:36px;padding:4px 10px;font-size:12px;border-radius:999px}
+.app{display:grid;grid-template-columns:250px minmax(0,1fr) 0;height:100%;width:100%}
+.app.drawer-open{grid-template-columns:250px minmax(0,1fr) 340px}
+.sidebar,.drawer{background:#0c0c0e;border-right:1px solid var(--border);display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden}
 .drawer{border-right:0;border-left:1px solid var(--border)}
-.main{display:flex;flex-direction:column;min-width:0;min-height:0;background:var(--bg)}
-.topbar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 14px;border-bottom:1px solid var(--border);background:var(--card2);flex-shrink:0;flex-wrap:wrap}
+.main{display:flex;flex-direction:column;min-width:0;min-height:0;background:var(--bg);position:relative}
+.topbar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 16px;flex-shrink:0}
 .row{display:flex;align-items:center;gap:8px;min-width:0}
-.scroll{flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:12px;min-width:0}
-.badge{font-size:11px;font-weight:700;padding:3px 8px;border-radius:999px;border:1px solid var(--border);background:var(--card);color:var(--muted);white-space:nowrap}
-.badge.ok{border-color:rgba(34,197,94,.45);color:#86efac}
-.badge.warn{border-color:rgba(245,158,11,.45);color:#fcd34d}
-.badge.bad{border-color:rgba(239,68,68,.45);color:#fca5a5}
-.badge.accent{border-color:rgba(217,119,54,.5);color:#fdba74}
-.pulse{width:8px;height:8px;border-radius:50%;background:var(--ok);display:inline-block;animation:pulse 1.4s infinite}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--bad);display:inline-block;flex-shrink:0}
+.dot.ok{background:var(--ok)}
+.dot.pulse{background:var(--accent);animation:pulse 1.4s infinite}
 @keyframes pulse{0%,100%{opacity:1}50%{opacity:.3}}
-.ws-item{padding:10px 12px;border-radius:12px;border:1px solid var(--border);background:var(--card);cursor:pointer;display:flex;flex-direction:column;gap:4px;text-align:left;width:100%;min-height:44px}
-.ws-item.active{border-color:var(--accent);background:rgba(217,119,54,.12)}
-.card{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:10px}
-.composer{border-top:1px solid var(--border);background:var(--card2);padding:12px 14px;display:flex;flex-direction:column;gap:8px;flex-shrink:0}
-.composer textarea{width:100%;min-height:60px;max-height:160px;resize:vertical}
-pre{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;line-height:1.45;white-space:pre-wrap;word-break:break-word}
+.scroll{flex:1;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:14px;min-width:0}
+.ws-item{padding:10px 12px;border-radius:12px;border:1px solid transparent;background:transparent;cursor:pointer;display:flex;align-items:center;justify-content:space-between;width:100%;min-height:44px;text-align:left;color:var(--muted)}
+.ws-item:hover{background:rgba(255,255,255,.04);color:var(--text)}
+.ws-item.active{background:var(--card2);border-color:var(--border);color:var(--text)}
+.canvas{max-width:740px;width:100%;margin:0 auto;display:flex;flex-direction:column;gap:16px;flex:1}
+.empty{margin:auto;text-align:center;display:flex;flex-direction:column;align-items:center;gap:14px;padding:24px;max-width:480px}
+.empty h1{font-size:22px;font-weight:600;letter-spacing:-.02em}
+.chips{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
+.chip{border-radius:999px;background:var(--card);border:1px solid var(--border);padding:8px 14px;font-size:13px;color:var(--muted);min-height:38px}
+.chip:hover{color:var(--text);border-color:rgba(255,255,255,.2)}
+.msg{display:flex;flex-direction:column;gap:6px;max-width:86%}
+.msg.user{align-self:flex-end;align-items:flex-end}
+.msg.ai{align-self:flex-start;align-items:flex-start}
+.bubble{padding:12px 16px;border-radius:18px;font-size:14px;line-height:1.55;white-space:pre-wrap;word-break:break-word}
+.msg.user .bubble{background:#f4f4f5;color:#09090b;border-bottom-right-radius:6px}
+.msg.ai .bubble{background:var(--card);border:1px solid var(--border);color:var(--text);border-bottom-left-radius:6px}
+.status-line{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted);cursor:pointer;padding:6px 2px}
+.log-pre{background:#000;border:1px solid var(--border);border-radius:12px;padding:10px;font-family:ui-monospace,monospace;font-size:11px;color:var(--muted);white-space:pre-wrap;word-break:break-word;max-height:220px;overflow:auto}
+.actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.comp-wrap{padding:10px 16px 18px;flex-shrink:0}
+.comp-pill{max-width:740px;margin:0 auto;display:flex;align-items:flex-end;gap:8px;background:var(--card2);border:1px solid var(--border);border-radius:24px;padding:6px 6px 6px 16px}
+.comp-pill textarea{flex:1;background:transparent;border:0;outline:0;min-height:32px;max-height:140px;resize:none;padding:6px 0;font-size:14px;line-height:1.45}
+.send-btn{width:38px;height:38px;min-height:38px;border-radius:50%;border:0;background:#f4f4f5;color:#09090b;font-size:16px;font-weight:800;padding:0;flex-shrink:0}
+.card{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:8px}
 .diff-line{display:block;padding:1px 4px;font-family:ui-monospace,monospace;font-size:12px;white-space:pre-wrap;word-break:break-all}
 .diff-add{background:rgba(34,197,94,.14);color:#86efac}
 .diff-del{background:rgba(239,68,68,.14);color:#fca5a5}
 .diff-hdr{color:#fdba74;font-weight:700}
 .modal-bg{display:none;position:fixed;inset:0;background:rgba(0,0,0,.78);z-index:50;align-items:center;justify-content:center;padding:16px}
 .modal-bg.open{display:flex}
-.modal{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:18px;width:100%;max-width:440px;display:flex;flex-direction:column;gap:12px}
+.modal{background:var(--card);border:1px solid var(--border);border-radius:18px;padding:18px;width:100%;max-width:420px;display:flex;flex-direction:column;gap:12px}
 .mob-only{display:none}
 .hidden{display:none !important}
 @media (max-width:767px){
   .app,.app.drawer-open{grid-template-columns:minmax(0,1fr)}
-  .sidebar{display:none;position:fixed;inset:0 20% 0 0;z-index:40}
+  .sidebar{display:none;position:fixed;inset:0 22% 0 0;z-index:40}
   .sidebar.mob-open{display:flex}
   .drawer{display:none;position:fixed;inset:0 0 0 10%;z-index:40}
   .app.drawer-open .drawer{display:flex}
@@ -55,7 +70,6 @@ pre{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;line-
 }
 @media (min-width:1280px){
   button,input,select,textarea{font-size:15px}
-  .card{padding:18px}
 }
 </style>
 </head>
@@ -63,97 +77,87 @@ pre{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;line-
 <div class="app" id="app">
   <aside class="sidebar" id="sidebar">
     <div class="topbar">
-      <div class="row"><b>Swades</b><span id="healthBadge" class="badge">Offline</span></div>
-      <button class="sm mob-only" id="closeSidebarBtn" type="button">✕</button>
+      <div class="row"><span id="healthDot" class="dot" title="Engine Status"></span><b>Swades</b></div>
+      <div class="row">
+        <button class="ghost sm" id="settingsBtn" type="button" title="Settings">⚙</button>
+        <button class="ghost sm mob-only" id="closeSidebarBtn" type="button">✕</button>
+      </div>
     </div>
-    <div style="padding:10px 14px;display:flex;gap:8px;border-bottom:1px solid var(--border)">
-      <button class="primary" style="flex:1" id="newWsBtn" type="button">+ Workspace</button>
-      <button id="settingsBtn" type="button" title="Connection Settings">⚙</button>
+    <div style="padding:0 12px 10px">
+      <button id="newWsBtn" type="button" style="width:100%;justify-content:flex-start">+ New</button>
     </div>
-    <div class="scroll" id="wsList"></div>
-    <div style="padding:10px 14px;border-top:1px solid var(--border);font-size:12px;color:var(--muted)" id="healthMeta">bwrap: - • runs: 0</div>
+    <div class="scroll" style="padding:4px 12px" id="wsList"></div>
   </aside>
 
   <main class="main">
     <header class="topbar">
       <div class="row">
-        <button class="sm mob-only" id="openSidebarBtn" type="button">☰ Workspaces</button>
-        <b id="wsTitle">Select a workspace</b>
-        <span id="wsModeBadge" class="badge hidden"></span>
-        <span id="wsStatusBadge" class="badge hidden"></span>
+        <button class="ghost sm mob-only" id="openSidebarBtn" type="button">☰</button>
+        <b id="wsTitle" style="font-weight:600">Swades</b>
       </div>
       <div class="row">
-        <button class="sm hidden" id="diffBtn" type="button">Diff</button>
-        <button class="sm hidden" id="undoBtn" type="button">Undo</button>
-        <button class="sm" id="routinesBtn" type="button">Routines</button>
+        <button class="ghost sm hidden" id="diffBtn" type="button">View Changes</button>
+        <button class="ghost sm" id="routinesBtn" type="button" title="Routines">⏱</button>
       </div>
     </header>
 
-    <section class="scroll" id="feed">
-      <div class="card" id="emptyState">
-        <b>Welcome to Swades Unified Engine</b>
-        <p style="color:var(--muted);font-size:13px">Select or create a workspace on the left to start coding or running general-purpose bot workflows.</p>
-      </div>
+    <section class="scroll">
+      <div class="canvas" id="feed"></div>
     </section>
 
-    <footer class="composer">
-      <div class="row" style="flex-wrap:wrap">
-        <select id="modeSel" aria-label="Execution mode">
+    <footer class="comp-wrap">
+      <div class="row hidden" id="devControls" style="max-width:740px;margin:0 auto 8px">
+        <select id="modeSel" aria-label="Execution mode" style="min-height:36px;padding:4px 10px;font-size:12px">
           <option value="auto">Mode: Auto</option>
-          <option value="plan">Mode: Plan (Approve first)</option>
+          <option value="plan">Mode: Plan</option>
         </select>
-        <select id="profileSel" aria-label="Capability profile">
+        <select id="profileSel" aria-label="Capability profile" style="min-height:36px;padding:4px 10px;font-size:12px">
           <option value="auto">Profile: Auto</option>
           <option value="bot">Profile: Bot</option>
           <option value="code">Profile: Code</option>
         </select>
-        <button class="primary" id="sendBtn" type="button" style="margin-left:auto">Run Prompt</button>
       </div>
-      <textarea id="promptInput" placeholder="Describe what you want Swades to do… (Ctrl+Enter to run)"></textarea>
+      <div class="comp-pill">
+        <textarea id="promptInput" rows="1" placeholder="Ask Swades anything…"></textarea>
+        <button class="send-btn" id="sendBtn" type="button" title="Send">↑</button>
+      </div>
     </footer>
   </main>
 
   <aside class="drawer" id="drawer">
     <div class="topbar">
-      <b id="drawerTitle">Inspector</b>
-      <button class="sm" id="closeDrawerBtn" type="button">Close</button>
+      <b id="drawerTitle">Details</b>
+      <button class="ghost sm" id="closeDrawerBtn" type="button">✕</button>
     </div>
     <div class="scroll" id="drawerBody"></div>
   </aside>
 </div>
 
 <div class="modal-bg" id="authModal">
-  <div class="modal" role="dialog" aria-label="Engine Connection Settings">
-    <b>Engine Connection</b>
+  <div class="modal" role="dialog" aria-label="Settings">
+    <b>Settings</b>
     <label style="font-size:12px;color:var(--muted)">Engine URL
       <input id="cfgUrl" style="width:100%;margin-top:4px" placeholder="http://127.0.0.1:6081">
     </label>
-    <label style="font-size:12px;color:var(--muted)">Bearer Token (SWADES_API_TOKEN or JWT)
-      <input id="cfgToken" type="password" style="width:100%;margin-top:4px" placeholder="smoke-test-token">
+    <label style="font-size:12px;color:var(--muted)">Access Token
+      <input id="cfgToken" type="password" style="width:100%;margin-top:4px" placeholder="Enter your token">
     </label>
+    <label class="row" style="font-size:13px;cursor:pointer">
+      <input id="devModeChk" type="checkbox" style="min-height:18px;width:18px"> Developer Mode (tokens, logs, modes)
+    </label>
+    <div id="sysSummary" style="font-size:12px;color:var(--muted)"></div>
     <div class="row" style="justify-content:flex-end">
-      <button id="cancelAuthBtn" type="button">Cancel</button>
-      <button class="primary" id="saveAuthBtn" type="button">Connect</button>
+      <button id="cancelAuthBtn" type="button">Close</button>
+      <button class="primary" id="saveAuthBtn" type="button">Save</button>
     </div>
   </div>
 </div>
 
 <div class="modal-bg" id="wsModal">
-  <div class="modal" role="dialog" aria-label="Create Workspace">
-    <b>Create Workspace</b>
-    <label style="font-size:12px;color:var(--muted)">Workspace Name
-      <input id="newWsName" style="width:100%;margin-top:4px" placeholder="My Project or Assistant">
-    </label>
-    <label style="font-size:12px;color:var(--muted)">Git Repo URL (optional — leave blank for Assistant)
-      <input id="newWsRepo" style="width:100%;margin-top:4px" placeholder="https://github.com/user/repo.git">
-    </label>
-    <label style="font-size:12px;color:var(--muted)">Default Profile
-      <select id="newWsProf" style="width:100%;margin-top:4px">
-        <option value="auto">Auto</option>
-        <option value="bot">Bot (General Purpose)</option>
-        <option value="code">Code (Repo Editing)</option>
-      </select>
-    </label>
+  <div class="modal" role="dialog" aria-label="New Space">
+    <b>New Space</b>
+    <input id="newWsName" placeholder="Name (e.g. Bakery, Work, App)">
+    <input id="newWsRepo" placeholder="Git Repo URL (optional)">
     <div class="row" style="justify-content:flex-end">
       <button id="cancelWsBtn" type="button">Cancel</button>
       <button class="primary" id="createWsBtn" type="button">Create</button>
@@ -167,10 +171,9 @@ pre{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;line-
   const state = {
     url: localStorage.getItem("swades_url") || window.location.origin,
     token: localStorage.getItem("swades_token") || "",
+    devMode: localStorage.getItem("swades_dev") === "1",
     workspaces: [],
     curWs: null,
-    checkpoints: [],
-    activeRun: null,
     sseAbort: null,
     drawerTab: null,
   };
@@ -180,6 +183,13 @@ pre{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;line-
     if (cls) n.className = cls;
     if (text !== undefined) n.textContent = text;
     return n;
+  }
+
+  function openSettings() {
+    $("cfgUrl").value = state.url;
+    $("cfgToken").value = state.token;
+    $("devModeChk").checked = state.devMode;
+    $("authModal").classList.add("open");
   }
 
   async function api(path, opts = {}) {
@@ -197,15 +207,28 @@ pre{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;line-
     return data;
   }
 
+  function cleanProse(text) {
+    return String(text || "").replace(/^DONE\s*\(cycle\s*\d+\)\s*\n?/i, "").trim();
+  }
+
+  function livingPhase(logs) {
+    if (!logs || !logs.length) return "Thinking…";
+    const last = logs[logs.length - 1];
+    if (/python|codeact/i.test(last)) return "Running script…";
+    if (/patch_file|create_file|delete_file/i.test(last)) return "Editing files…";
+    if (/map_repo|grep|read_file|find_files/i.test(last)) return "Reading workspace…";
+    if (/connector|web_fetch|browser/i.test(last)) return "Checking external tools…";
+    return "Thinking…";
+  }
+
   async function pollHealth() {
     try {
       const h = await fetch(`${state.url.replace(/\/$/, "")}/v1/health`).then((r) => r.json());
-      $("healthBadge").textContent = h.ok ? "Online" : "Error";
-      $("healthBadge").className = "badge " + (h.ok ? "ok" : "bad");
-      $("healthMeta").textContent = `bwrap: ${h.bwrap_available ? "on" : "off"} • runs: ${h.active_runs} • routines: ${h.active_routines || 0}`;
+      $("healthDot").className = "dot " + (h.ok ? "ok" : "");
+      $("sysSummary").textContent = `Sandbox: ${h.bwrap_available ? "bwrap" : "off"} • Active runs: ${h.active_runs} • Routines: ${h.active_routines || 0}`;
     } catch {
-      $("healthBadge").textContent = "Offline";
-      $("healthBadge").className = "badge bad";
+      $("healthDot").className = "dot";
+      $("sysSummary").textContent = "Engine offline";
     }
   }
 
@@ -215,34 +238,39 @@ pre{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;line-
       const res = await api("/v1/workspaces");
       state.workspaces = res.workspaces || [];
       renderWsList();
+      if (!state.curWs && state.workspaces.length) selectWorkspace(state.workspaces[0].id);
     } catch (e) {
-      if (e.status === 401) $("authModal").classList.add("open");
+      if (e.status === 401) openSettings();
     }
   }
 
   function renderWsList() {
     const list = $("wsList");
     list.textContent = "";
-    if (!state.workspaces.length) {
-      list.appendChild(el("div", "badge", "No workspaces yet"));
-      return;
-    }
     for (const w of state.workspaces) {
       const btn = el("button", "ws-item" + (state.curWs && state.curWs.id === w.id ? " active" : ""));
       btn.type = "button";
-      const top = el("div", "row");
-      top.style.justifyContent = "space-between";
-      top.style.width = "100%";
-      const left = el("div", "row");
-      if (w.active_run_id) left.appendChild(el("span", "pulse"));
-      left.appendChild(el("b", "", w.name || w.id));
-      top.append(left, el("span", "badge " + (w.has_git ? "accent" : ""), w.has_git ? "Coding" : "Assistant"));
-      btn.append(top, el("span", "", `${w.id} • ${w.default_profile}`));
-      btn.lastChild.style.fontSize = "11px";
-      btn.lastChild.style.color = "var(--muted)";
+      btn.appendChild(el("span", "", w.name || w.id));
+      if (w.active_run_id) btn.appendChild(el("span", "dot pulse"));
       btn.onclick = () => selectWorkspace(w.id);
       list.appendChild(btn);
     }
+  }
+
+  function renderEmptyState() {
+    const feed = $("feed");
+    feed.textContent = "";
+    const box = el("div", "empty");
+    box.appendChild(el("h1", "", "What should we work on?"));
+    const chips = el("div", "chips");
+    for (const text of ["Summarize this workspace", "Draft a plan for today", "Check this every morning at 8am"]) {
+      const c = el("button", "chip", text);
+      c.type = "button";
+      c.onclick = () => { $("promptInput").value = text; $("promptInput").focus(); };
+      chips.appendChild(c);
+    }
+    box.appendChild(chips);
+    feed.appendChild(box);
   }
 
   async function selectWorkspace(id) {
@@ -251,104 +279,104 @@ pre{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;line-
     const ws = await api(`/v1/workspaces/${encodeURIComponent(id)}`);
     state.curWs = ws;
     $("wsTitle").textContent = ws.name || ws.id;
-    $("wsModeBadge").textContent = ws.has_git ? `Coding (${ws.active_branch || ws.base_branch || "git"})` : "Assistant";
-    $("wsModeBadge").className = "badge " + (ws.has_git ? "accent" : "");
-    $("wsModeBadge").classList.remove("hidden");
-    renderWsList();
-
-    try {
-      const st = await api(`/v1/workspaces/${encodeURIComponent(id)}/status`);
-      $("wsStatusBadge").textContent = st.output ? st.output.slice(0, 32) : "Ready";
-      $("wsStatusBadge").classList.remove("hidden");
-    } catch {
-      $("wsStatusBadge").classList.add("hidden");
-    }
-
-    try {
-      const cp = await api(`/v1/workspaces/${encodeURIComponent(id)}/checkpoints`);
-      state.checkpoints = cp.output ? cp.output.split("\n").filter(Boolean) : [];
-    } catch {
-      state.checkpoints = [];
-    }
-
     $("diffBtn").classList.toggle("hidden", !ws.has_git);
-    $("undoBtn").classList.toggle("hidden", !(ws.has_git || state.checkpoints.length));
-
-    $("feed").textContent = "";
-    if (ws.active_run_id) attachRun(ws.active_run_id);
-    else {
-      const c = el("div", "card");
-      c.appendChild(el("b", "", `${ws.name || ws.id} ready`));
-      c.appendChild(el("p", "", ws.has_git ? "Git workspace ready with branch isolation, diff viewer, and checkpoint undo." : "Assistant workspace ready with CodeAct, connectors, and always-on routines."));
-      c.lastChild.style.color = "var(--muted)";
-      c.lastChild.style.fontSize = "13px";
-      $("feed").appendChild(c);
+    renderWsList();
+    if (ws.active_run_id) {
+      $("feed").textContent = "";
+      attachRun(ws.active_run_id);
+    } else {
+      renderEmptyState();
     }
     if (state.drawerTab === "routines") openRoutines();
   }
 
-  function renderRunCard(run) {
-    let card = document.getElementById(`run-${run.id}`);
-    if (!card) {
-      card = el("div", "card");
-      card.id = `run-${run.id}`;
-      $("feed").appendChild(card);
+  function renderRunTurn(run) {
+    const empty = $("feed").querySelector(".empty");
+    if (empty) empty.remove();
+    let wrap = document.getElementById(`turn-${run.id}`);
+    if (!wrap) {
+      wrap = el("div", "");
+      wrap.id = `turn-${run.id}`;
+      wrap.style.display = "flex"; wrap.style.flexDirection = "column"; wrap.style.gap = "10px";
+      $("feed").appendChild(wrap);
     }
-    card.textContent = "";
-    const hdr = el("div", "row");
-    hdr.style.justifyContent = "space-between";
-    hdr.style.flexWrap = "wrap";
-    const meta = el("div", "row");
-    meta.append(
-      el("span", "badge accent", run.resolved_profile || "auto"),
-      el("span", "badge " + (run.status === "done" ? "ok" : (run.status === "error" || run.status === "cancelled" ? "bad" : "warn")), run.status || "running")
-    );
-    if (run.branch && state.curWs && state.curWs.has_git) meta.appendChild(el("span", "badge", run.branch));
-    hdr.appendChild(meta);
-    if (run.status === "running") {
-      const cancelBtn = el("button", "danger sm", "Cancel");
-      cancelBtn.onclick = async () => { await api(`/v1/runs/${encodeURIComponent(run.id)}/cancel`, { method: "POST" }); };
-      hdr.appendChild(cancelBtn);
-    }
-    card.appendChild(hdr);
-    if (run.prompt) card.appendChild(el("div", "", run.prompt));
+    wrap.textContent = "";
 
-    if (run.logs && run.logs.length) {
-      const det = document.createElement("details");
-      const sum = el("summary", "", `Live Execution Logs (${run.logs.length} lines)`);
-      sum.style.cursor = "pointer"; sum.style.fontSize = "12px"; sum.style.color = "var(--muted)";
-      det.append(sum, el("pre", "", run.logs.join("\n")));
-      det.lastChild.style.marginTop = "8px";
-      card.appendChild(det);
+    if (run.prompt) {
+      const u = el("div", "msg user");
+      u.appendChild(el("div", "bubble", run.prompt));
+      wrap.appendChild(u);
+    }
+
+    const ai = el("div", "msg ai");
+    if (run.status === "running") {
+      const st = el("div", "status-line");
+      st.append(el("span", "dot pulse"), el("span", "", livingPhase(run.logs)));
+      const stopBtn = el("button", "ghost sm", "Stop");
+      stopBtn.onclick = async (ev) => { ev.stopPropagation(); await api(`/v1/runs/${encodeURIComponent(run.id)}/cancel`, { method: "POST" }); };
+      st.appendChild(stopBtn);
+      let logBox = null;
+      st.onclick = () => {
+        if (!logBox) { logBox = el("pre", "log-pre", (run.logs || []).join("\n") || "Starting…"); ai.appendChild(logBox); }
+        else { logBox.remove(); logBox = null; }
+      };
+      ai.appendChild(st);
     }
 
     if (run.status === "awaiting_approval") {
-      const bar = el("div", "row");
-      const appBtn = el("button", "ok", "Approve & Run");
+      const card = el("div", "card");
+      card.appendChild(el("div", "", cleanProse(run.result) || "Ready to proceed with this plan."));
+      const acts = el("div", "actions");
+      const appBtn = el("button", "primary sm", "Approve & Run");
       appBtn.onclick = async () => {
         const next = await api(`/v1/runs/${encodeURIComponent(run.id)}/approve`, { method: "POST" });
         attachRun(next.id, run.prompt);
       };
-      const rejBtn = el("button", "danger", "Reject");
+      const rejBtn = el("button", "danger sm", "Reject");
       rejBtn.onclick = async () => {
         const r = await api(`/v1/runs/${encodeURIComponent(run.id)}/reject`, { method: "POST" });
-        renderRunCard(Object.assign(run, r));
+        renderRunTurn(Object.assign(run, r));
       };
-      bar.append(appBtn, rejBtn);
-      card.appendChild(bar);
+      acts.append(appBtn, rejBtn);
+      card.appendChild(acts);
+      ai.appendChild(card);
+    } else if (run.result) {
+      ai.appendChild(el("div", "bubble", cleanProse(run.result)));
     }
 
-    if (run.result) {
-      const resBox = el("pre", "", run.result);
-      resBox.style.padding = "10px"; resBox.style.borderRadius = "10px"; resBox.style.background = "var(--card2)";
-      card.appendChild(resBox);
+    const touchedFiles = Boolean(run.diff_summary && run.diff_summary.diff);
+    const acts = el("div", "actions");
+    if (touchedFiles) {
+      const vc = el("button", "ghost sm", "View Changes");
+      vc.onclick = openDiff;
+      const undo = el("button", "ghost sm", "Undo");
+      undo.onclick = async () => {
+        if (!confirm("Undo these changes?")) return;
+        await api(`/v1/workspaces/${encodeURIComponent(state.curWs.id)}/undo`, { method: "POST", body: JSON.stringify({}) });
+        selectWorkspace(state.curWs.id);
+      };
+      acts.append(vc, undo);
     }
-    if (run.ledger) {
-      const l = run.ledger;
-      const foot = el("div", "badge", `tokens: ${l.tokens_in || 0} in / ${l.tokens_out || 0} out • exit: ${run.exit_code ?? "-"}`);
-      card.appendChild(foot);
+    if (run.ledger || (run.logs && run.logs.length)) {
+      const infoBtn = el("button", "ghost sm", "ⓘ");
+      infoBtn.title = "Details";
+      if (!state.devMode) infoBtn.style.opacity = "0.55";
+      let det = null;
+      infoBtn.onclick = () => {
+        if (!det) {
+          const l = run.ledger || {};
+          const lines = [`tokens: ${l.tokens_in || 0} in / ${l.tokens_out || 0} out • exit: ${run.exit_code ?? "-"}`];
+          if (run.logs && run.logs.length) lines.push(run.logs.join("\n"));
+          det = el("pre", "log-pre", lines.join("\n\n"));
+          ai.appendChild(det);
+        } else { det.remove(); det = null; }
+      };
+      acts.appendChild(infoBtn);
     }
-    $("feed").scrollTop = $("feed").scrollHeight;
+    if (acts.children.length) ai.appendChild(acts);
+    wrap.appendChild(ai);
+    const scroller = $("feed").parentElement;
+    scroller.scrollTop = scroller.scrollHeight;
   }
 
   async function attachRun(runId, promptText) {
@@ -358,7 +386,7 @@ pre{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;line-
     let runState = await api(`/v1/runs/${encodeURIComponent(runId)}`);
     if (promptText && !runState.prompt) runState.prompt = promptText;
     runState.logs = runState.logs || [];
-    renderRunCard(runState);
+    renderRunTurn(runState);
 
     let lastId = 0;
     const terminal = new Set(["done", "error", "cancelled", "rejected"]);
@@ -386,22 +414,23 @@ pre{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;line-
               else if (ln.startsWith("data: ")) evData = ln.slice(6);
             }
             const parsed = JSON.parse(evData);
-            if (evType === "started") {
-              runState.resolved_profile = parsed.resolved_profile || runState.resolved_profile;
-              runState.branch = parsed.branch || runState.branch;
-            } else if (evType === "log" && parsed.line) {
+            if (evType === "log" && parsed.line) {
               runState.logs.push(parsed.line);
+              renderRunTurn(runState);
             } else if (evType === "done" || evType === "error" || evType === "cancelled") {
+              const prevLogs = runState.logs;
               runState = await api(`/v1/runs/${encodeURIComponent(runId)}`);
-              runState.logs = runState.logs || [];
+              runState.logs = prevLogs;
+              renderRunTurn(runState);
             }
-            renderRunCard(runState);
           }
         }
+        const prevLogs = runState.logs;
         runState = await api(`/v1/runs/${encodeURIComponent(runId)}`);
-        renderRunCard(runState);
+        runState.logs = prevLogs;
+        renderRunTurn(runState);
         if (terminal.has(runState.status) || runState.status === "awaiting_approval") break;
-      } catch (e) {
+      } catch {
         if (ctrl.signal.aborted) break;
         await new Promise((r) => setTimeout(r, 1500));
       }
@@ -410,23 +439,28 @@ pre{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;line-
   }
 
   async function submitPrompt() {
-    if (!state.curWs) return alert("Select or create a workspace first.");
     const prompt = $("promptInput").value.trim();
     if (!prompt) return;
+    if (!state.token) return openSettings();
+    if (!state.curWs) {
+      const ws = await api("/v1/workspaces", { method: "POST", body: JSON.stringify({ name: "My Space" }) });
+      await loadWorkspaces();
+      await selectWorkspace(ws.id);
+    }
     $("promptInput").value = "";
     try {
+      const mode = state.devMode ? $("modeSel").value : "auto";
+      const profile = state.devMode ? $("profileSel").value : "auto";
       const run = await api(`/v1/workspaces/${encodeURIComponent(state.curWs.id)}/runs`, {
         method: "POST",
-        body: JSON.stringify({ prompt, mode: $("modeSel").value, profile: $("profileSel").value }),
+        body: JSON.stringify({ prompt, mode, profile }),
       });
       attachRun(run.id, prompt);
     } catch (e) {
       if (e.status === 409 && e.data && e.data.error && e.data.error.details && e.data.error.details.active_run_id) {
         attachRun(e.data.error.details.active_run_id);
       } else if (e.status === 401) {
-        $("cfgUrl").value = state.url;
-        $("cfgToken").value = state.token;
-        $("authModal").classList.add("open");
+        openSettings();
       } else {
         alert(e.message);
       }
@@ -437,16 +471,12 @@ pre{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;line-
     if (!state.curWs) return;
     state.drawerTab = "diff";
     $("app").classList.add("drawer-open");
-    $("drawerTitle").textContent = "Workspace Diff";
+    $("drawerTitle").textContent = "Changes";
     const body = $("drawerBody");
-    body.textContent = "Loading diff…";
+    body.textContent = "Loading…";
     const d = await api(`/v1/workspaces/${encodeURIComponent(state.curWs.id)}/diff`);
     body.textContent = "";
-    if (!d.diff) {
-      body.appendChild(el("div", "badge", "Clean working tree (no diff)"));
-      return;
-    }
-    if (d.truncated) body.appendChild(el("div", "badge warn", "Diff truncated at 256 KB"));
+    if (!d.diff) { body.appendChild(el("div", "", "No pending file changes.")); return; }
     const box = el("div", "card");
     for (const ln of d.diff.split("\n")) {
       const cls = ln.startsWith("+") && !ln.startsWith("+++") ? "diff-add" : (ln.startsWith("-") && !ln.startsWith("---") ? "diff-del" : (ln.startsWith("@@") || ln.startsWith("diff ") ? "diff-hdr" : ""));
@@ -456,23 +486,22 @@ pre{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;line-
   }
 
   async function openRoutines() {
-    if (!state.curWs) return alert("Select a workspace first.");
+    if (!state.curWs) return;
     state.drawerTab = "routines";
     $("app").classList.add("drawer-open");
-    $("drawerTitle").textContent = "Always-On Routines";
+    $("drawerTitle").textContent = "Routines";
     const body = $("drawerBody");
     body.textContent = "";
 
     const form = el("div", "card");
-    form.appendChild(el("b", "", "New Routine"));
-    const nameIn = el("input"); nameIn.placeholder = "Routine name";
+    const nameIn = el("input"); nameIn.placeholder = "Name (e.g. Morning Brief)";
     const trigSel = el("select");
     for (const t of ["interval", "cron", "webhook"]) { const o = el("option", "", t); o.value = t; trigSel.appendChild(o); }
-    const schedIn = el("input"); schedIn.placeholder = "Interval seconds (e.g. 300) or 5-field cron"; schedIn.value = "300";
-    trigSel.onchange = () => { schedIn.classList.toggle("hidden", trigSel.value === "webhook"); schedIn.placeholder = trigSel.value === "cron" ? "*/15 * * * *" : "Interval seconds (>= 60)"; };
-    const pIn = el("textarea"); pIn.placeholder = "Routine prompt (for webhooks, use {{payload}})";
+    const schedIn = el("input"); schedIn.value = "300"; schedIn.placeholder = "Seconds or 5-field cron";
+    trigSel.onchange = () => { schedIn.classList.toggle("hidden", trigSel.value === "webhook"); };
+    const pIn = el("textarea"); pIn.placeholder = "What should Swades do?";
     const secretBox = el("div", "card hidden");
-    const addBtn = el("button", "primary", "Create Routine");
+    const addBtn = el("button", "primary", "Create");
     addBtn.onclick = async () => {
       const payload = { name: nameIn.value.trim() || "routine", trigger_type: trigSel.value, prompt: pIn.value.trim() };
       if (trigSel.value === "cron") payload.cron = schedIn.value.trim();
@@ -482,23 +511,11 @@ pre{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;line-
         if (created.webhook_secret) {
           secretBox.textContent = "";
           secretBox.classList.remove("hidden");
-          secretBox.append(el("b", "", "Webhook Secret (shown once!)"), el("pre", "", created.webhook_secret));
-          const cp = el("button", "sm", "Copy Secret");
-          cp.onclick = () => navigator.clipboard && navigator.clipboard.writeText(created.webhook_secret);
-          secretBox.appendChild(cp);
+          secretBox.append(el("b", "", "Webhook Secret (shown once)"), el("pre", "log-pre", created.webhook_secret));
         }
         pIn.value = "";
         loadRoutinesList(listBox);
-      } catch (e) {
-      if (e.status === 401) {
-        $("wsModal").classList.remove("open");
-        $("cfgUrl").value = state.url;
-        $("cfgToken").value = state.token;
-        $("authModal").classList.add("open");
-      } else {
-        alert(e.message);
-      }
-    }
+      } catch (e) { if (e.status === 401) openSettings(); else alert(e.message); }
     };
     form.append(nameIn, trigSel, schedIn, pIn, addBtn, secretBox);
 
@@ -513,19 +530,12 @@ pre{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;line-
     const res = await api(`/v1/workspaces/${encodeURIComponent(state.curWs.id)}/routines`);
     for (const r of res.routines || []) {
       const c = el("div", "card");
-      const top = el("div", "row"); top.style.justifyContent = "space-between";
-      top.append(el("b", "", r.name), el("span", "badge " + (r.enabled ? "ok" : ""), r.trigger_type));
-      c.append(top, el("div", "", r.trigger_type === "cron" ? r.cron : (r.trigger_type === "interval" ? `Every ${r.interval_sec}s` : "Signed Webhook")));
-      c.appendChild(el("span", "badge", `Last: ${r.last_status || "never"} • Today: ${r.runs_today || 0}/${r.max_runs_per_day}`));
-      const acts = el("div", "row");
-      const tog = el("button", "sm", r.enabled ? "Disable" : "Enable");
+      c.append(el("b", "", r.name), el("div", "", r.trigger_type === "cron" ? r.cron : (r.trigger_type === "interval" ? `Every ${r.interval_sec}s` : "Webhook")));
+      const acts = el("div", "actions");
+      const tog = el("button", "sm", r.enabled ? "Pause" : "Resume");
       tog.onclick = async () => { await api(`/v1/routines/${encodeURIComponent(r.id)}`, { method: "PATCH", body: JSON.stringify({ enabled: !r.enabled }) }); loadRoutinesList(box); };
-      const runNow = el("button", "sm primary", "Run Now");
-      runNow.onclick = async () => {
-        const resT = await api(`/v1/routines/${encodeURIComponent(r.id)}/trigger`, { method: "POST" });
-        if (resT.run_id) attachRun(resT.run_id);
-        else alert(`Skipped: ${resT.reason}`);
-      };
+      const runNow = el("button", "sm primary", "Run");
+      runNow.onclick = async () => { const rt = await api(`/v1/routines/${encodeURIComponent(r.id)}/trigger`, { method: "POST" }); if (rt.run_id) attachRun(rt.run_id); };
       const del = el("button", "sm danger", "Delete");
       del.onclick = async () => { await api(`/v1/routines/${encodeURIComponent(r.id)}`, { method: "DELETE" }); loadRoutinesList(box); };
       acts.append(tog, runNow, del);
@@ -539,22 +549,19 @@ pre{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;line-
   $("closeDrawerBtn").onclick = () => { $("app").classList.remove("drawer-open"); state.drawerTab = null; };
   $("diffBtn").onclick = openDiff;
   $("routinesBtn").onclick = openRoutines;
-  $("undoBtn").onclick = async () => {
-    if (!state.curWs || !confirm("Restore workspace to the latest checkpoint?")) return;
-    const res = await api(`/v1/workspaces/${encodeURIComponent(state.curWs.id)}/undo`, { method: "POST", body: JSON.stringify({}) });
-    alert(res.output || "Restored.");
-    selectWorkspace(state.curWs.id);
-  };
   $("sendBtn").onclick = submitPrompt;
-  $("promptInput").addEventListener("keydown", (e) => { if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); submitPrompt(); } });
+  $("promptInput").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submitPrompt(); } });
 
-  $("settingsBtn").onclick = () => { $("cfgUrl").value = state.url; $("cfgToken").value = state.token; $("authModal").classList.add("open"); };
+  $("settingsBtn").onclick = openSettings;
   $("cancelAuthBtn").onclick = () => $("authModal").classList.remove("open");
   $("saveAuthBtn").onclick = () => {
     state.url = $("cfgUrl").value.trim() || window.location.origin;
     state.token = $("cfgToken").value.trim();
+    state.devMode = $("devModeChk").checked;
     localStorage.setItem("swades_url", state.url);
     localStorage.setItem("swades_token", state.token);
+    localStorage.setItem("swades_dev", state.devMode ? "1" : "0");
+    $("devControls").classList.toggle("hidden", !state.devMode);
     $("authModal").classList.remove("open");
     pollHealth();
     loadWorkspaces();
@@ -564,30 +571,20 @@ pre{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;line-
   $("cancelWsBtn").onclick = () => $("wsModal").classList.remove("open");
   $("createWsBtn").onclick = async () => {
     try {
-      const ws = await api("/v1/workspaces", {
-        method: "POST",
-        body: JSON.stringify({ name: $("newWsName").value.trim() || "Workspace", repo_url: $("newWsRepo").value.trim(), default_profile: $("newWsProf").value }),
-      });
+      const ws = await api("/v1/workspaces", { method: "POST", body: JSON.stringify({ name: $("newWsName").value.trim() || "New Space", repo_url: $("newWsRepo").value.trim() }) });
       $("wsModal").classList.remove("open");
       $("newWsName").value = ""; $("newWsRepo").value = "";
       await loadWorkspaces();
       selectWorkspace(ws.id);
     } catch (e) {
-      if (e.status === 401) {
-        $("wsModal").classList.remove("open");
-        $("cfgUrl").value = state.url;
-        $("cfgToken").value = state.token;
-        $("authModal").classList.add("open");
-      } else {
-        alert(e.message);
-      }
+      if (e.status === 401) { $("wsModal").classList.remove("open"); openSettings(); }
+      else alert(e.message);
     }
   };
 
-  if (!state.token) {
-    $("cfgUrl").value = state.url;
-    $("authModal").classList.add("open");
-  }
+  $("devControls").classList.toggle("hidden", !state.devMode);
+  renderEmptyState();
+  if (!state.token) openSettings();
   pollHealth();
   loadWorkspaces();
   setInterval(pollHealth, 10000);
