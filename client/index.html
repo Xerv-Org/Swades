@@ -31,6 +31,9 @@ button.sm{min-height:36px;padding:4px 10px;font-size:12px;border-radius:999px}
 .ws-item{padding:10px 12px;border-radius:12px;border:1px solid transparent;background:transparent;cursor:pointer;display:flex;align-items:center;justify-content:space-between;width:100%;min-height:44px;text-align:left;color:var(--muted)}
 .ws-item:hover{background:rgba(255,255,255,.04);color:var(--text)}
 .ws-item.active{background:var(--card2);border-color:var(--border);color:var(--text)}
+.ws-del{opacity:0;min-height:28px;padding:2px 7px;border-radius:8px;font-size:13px}
+.ws-item:hover .ws-del,.ws-item:focus-within .ws-del,.ws-item.active .ws-del{opacity:.75}
+.ws-del:hover{opacity:1 !important;color:#fca5a5}
 .canvas{max-width:740px;width:100%;margin:0 auto;display:flex;flex-direction:column;gap:16px;flex:1}
 .empty{margin:auto;text-align:center;display:flex;flex-direction:column;align-items:center;gap:14px;padding:24px;max-width:480px}
 .empty h1{font-size:22px;font-weight:600;letter-spacing:-.02em}
@@ -248,11 +251,33 @@ button.sm{min-height:36px;padding:4px 10px;font-size:12px;border-radius:999px}
     const list = $("wsList");
     list.textContent = "";
     for (const w of state.workspaces) {
-      const btn = el("button", "ws-item" + (state.curWs && state.curWs.id === w.id ? " active" : ""));
-      btn.type = "button";
-      btn.appendChild(el("span", "", w.name || w.id));
-      if (w.active_run_id) btn.appendChild(el("span", "dot pulse"));
+      const btn = el("div", "ws-item" + (state.curWs && state.curWs.id === w.id ? " active" : ""));
+      btn.tabIndex = 0;
+      btn.setAttribute("role", "button");
+      const left = el("div", "row");
+      left.style.flex = "1";
+      left.appendChild(el("span", "", w.name || w.id));
+      if (w.active_run_id) left.appendChild(el("span", "dot pulse"));
+      const del = el("button", "ghost ws-del", "×");
+      del.type = "button";
+      del.title = `Delete ${w.name || w.id}`;
+      del.onclick = async (ev) => {
+        ev.stopPropagation();
+        if (!confirm(`Delete "${w.name || w.id}"?`)) return;
+        try {
+          await api(`/v1/workspaces/${encodeURIComponent(w.id)}`, { method: "DELETE" });
+          if (state.curWs && state.curWs.id === w.id) {
+            state.curWs = null;
+            $("wsTitle").textContent = "Swades";
+            $("diffBtn").classList.add("hidden");
+            renderEmptyState();
+          }
+          await loadWorkspaces();
+        } catch (e) { alert(e.message); }
+      };
+      btn.append(left, del);
       btn.onclick = () => selectWorkspace(w.id);
+      btn.onkeydown = (ev) => { if (ev.key === "Enter" && ev.target === btn) selectWorkspace(w.id); };
       list.appendChild(btn);
     }
   }
