@@ -85,6 +85,7 @@ def setup(api):
     api.prompt(
         f"{PROMPT} Available connector IDs: {ids}. "
         "When the user mentions any external service or app (e.g. NeTuArk, Gmail, Drive, Calendar, Notion, GitHub, Linear, Slack, ArXiv), "
-        "never search local files or pip install; immediately call connector_enable(connector=<id>) to discover its exact tool names and schemas, then invoke them with connector_call."
+        "never search local files or pip install; immediately call connector_enable(connector=<id>) to discover its exact tool names and schemas, then invoke them with connector_call. "
+        "For write or destructive actions, do NOT ask for text confirmation yourself — call connector_call directly so the external HITL Approval card is queued for the user."
     )
     api.on_exit(mgr.close)

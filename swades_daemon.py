@@ -45,6 +45,7 @@ def get_engine():
     global WORKSPACES, RUNNER, ROUTINES, ROUTINE_SCHEDULER, ENGINE_API
     if ENGINE_API is None:
         WORKSPACES = WorkspaceStore(BASE_DIR)
+        HITL.store_path = WORKSPACES.engine_home / "approvals.json"
         RUNNER = RunManager(WORKSPACES, hitl=HITL, main_script=os.path.join(BASE_DIR, "main.py"), plugin_dir=os.path.join(BASE_DIR, "plugins"))
         HITL.on_event = RUNNER.emit_hitl_event
         ROUTINES = RoutineStore(WORKSPACES, RUNNER)
