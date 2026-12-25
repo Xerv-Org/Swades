@@ -1184,7 +1184,7 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
       const card = el("div", "card");
       const top = el("div", "row"); top.style.justifyContent = "space-between";
       const left = el("div", "row");
-      const isConnected = c.auth_type === "none" ? false : Boolean(c.connected || c.status === "connected" || c.status === "ready");
+      const isConnected = c.auth_type === "none" ? false : Boolean(c.connected || c.status === "connected");
       const isOk = c.auth_type === "none" ? c.status === "ready" : isConnected;
       left.append(icon("plug", 14), el("b", "", c.name || c.id), el("span", "dot " + (isOk ? "ok" : "")));
       top.append(left, el("span", "art-sub", isOk ? (c.auth_type === "none" ? "Ready (No auth)" : "Connected") : (c.category || c.transport)));

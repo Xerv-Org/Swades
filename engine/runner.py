@@ -324,6 +324,22 @@ class RunManager:
 
         threading.Thread(target=worker, daemon=True).start()
 
+    def _recent_context(self, owner_id, workspace_id, limit=6):
+        items = []
+        for rf in self.runs_dir.glob("*.json"):
+            try:
+                r = json.loads(rf.read_text(encoding="utf-8"))
+                if r.get("owner_id") == owner_id and r.get("workspace_id") == workspace_id and r.get("status") in ("done", "awaiting_approval") and r.get("result"):
+                    items.append(r)
+            except Exception:
+                pass
+        items.sort(key=lambda x: x.get("created_at", 0))
+        lines = []
+        for r in items[-limit:]:
+            lines.append(f"User: {str(r.get('prompt', ''))[:400]}")
+            lines.append(f"Assistant: {str(r.get('result', ''))[:800]}")
+        return "\n".join(lines)
+
     def start_run(self, owner_id, workspace_id, prompt, mode="auto", profile="auto", plugins=None, continue_session="", isolate_branch=True, branch=""):
         if mode not in ("plan", "auto"):
             raise RunnerError("invalid_mode", "mode must be plan or auto", 400)
@@ -344,9 +360,12 @@ class RunManager:
                 ws = self.workspaces.update_workspace(owner_id, workspace_id, active_branch=active_branch)
 
             cli_args = [f"--{mode}", "--json"]
+            full_prompt = str(prompt)
             if continue_session:
-                cli_args += ["--continue", str(continue_session)]
-            cli_args.append(str(prompt))
+                hist = self._recent_context(owner_id, workspace_id)
+                if hist:
+                    full_prompt = f"[Conversation History]\n{hist}\n\n[Current Request]\n{full_prompt}"
+            cli_args.append(full_prompt)
 
             run = {
                 "id": run_id,

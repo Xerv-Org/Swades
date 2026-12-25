@@ -255,7 +255,8 @@ class TestUnifiedEngine(unittest.TestCase):
         f1 = self._wait_run(r1["id"])
         _, r2 = self._req("POST", f"/v1/workspaces/{ws['id']}/runs", {"prompt": "write script", "profile": "code", "continue_session": f1["session_id"]})
         f2 = self._wait_run(r2["id"])
-        self.assertEqual(f1["session_id"], f2["session_id"])
+        self.assertEqual(f2["status"], "done")
+        self.assertIn("write script", f2["prompt"])
 
     def test_08_two_phase_plan_approve_and_undo(self):
         c, ws = self._req("POST", "/v1/workspaces", {"id": "ws-plan"})
