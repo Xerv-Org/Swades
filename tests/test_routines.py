@@ -338,6 +338,42 @@ class TestRoutines(unittest.TestCase):
         self.assertEqual(c_lim, 400)
         self.assertEqual(e_lim["error"]["code"], "routine_limit_reached")
 
+    def test_15_plugin_daemon_fallback_without_engine_home(self):
+        from plugins import routines as rt_plugin
+
+        _, ws = self._req("POST", "/v1/workspaces", {"id": "ws-plug"})
+        tools = {}
+
+        class _MockApi:
+            ToolError = RuntimeError
+            need = staticmethod(lambda *a: "need")
+            opt = staticmethod(lambda *a: "opt")
+            prompt = staticmethod(lambda *a: None)
+
+            def tool(self, name, desc, schema, fn):
+                tools[name] = fn
+
+        rt_plugin.setup(_MockApi())
+        saved = {k: os.environ.get(k) for k in ("SWADES_ENGINE_HOME", "SWADES_WORKSPACE_ID", "SWADES_DAEMON_URL", "AGENT_ROOT")}
+        try:
+            os.environ.pop("SWADES_ENGINE_HOME", None)
+            os.environ.pop("SWADES_WORKSPACE_ID", None)
+            os.environ["SWADES_DAEMON_URL"] = f"http://127.0.0.1:{self.port}"
+            os.environ["AGENT_ROOT"] = ws["root"]
+            res = json.loads(tools["schedule_routine"]({
+                "name": "tui_watch", "trigger_mode": "once", "delay_seconds": 15,
+                "git_isolation": "worktree", "prompt": "pytest",
+            }))
+            self.assertTrue(res["ok"])
+            listed = json.loads(tools["list_routines"]({}))
+            self.assertTrue(any(r["id"] == res["id"] for r in listed["routines"]))
+        finally:
+            for k, v in saved.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+
 
 if __name__ == "__main__":
     unittest.main()

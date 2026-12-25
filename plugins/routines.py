@@ -1,5 +1,7 @@
 import json
 import os
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 from engine.routines import RoutineError, RoutineStore
@@ -19,15 +21,36 @@ PROMPT = (
 )
 
 
+def _daemon_req(method, path, body=None):
+    base = (os.environ.get("SWADES_DAEMON_URL") or "http://127.0.0.1:6081").rstrip("/")
+    tok = os.environ.get("SWADES_API_TOKEN") or ""
+    hdrs = {"Content-Type": "application/json"}
+    if tok:
+        hdrs["Authorization"] = f"Bearer {tok}"
+    data = json.dumps(body).encode("utf-8") if body is not None else None
+    req = urllib.request.Request(f"{base}{path}", data=data, headers=hdrs, method=method)
+    with urllib.request.urlopen(req, timeout=5) as r:
+        return json.loads(r.read().decode("utf-8") or "{}")
+
+
+def _daemon_ws_id():
+    if os.environ.get("SWADES_WORKSPACE_ID"):
+        return os.environ["SWADES_WORKSPACE_ID"]
+    wss = _daemon_req("GET", "/v1/workspaces").get("workspaces") or []
+    root_s = str(Path(os.environ.get("AGENT_ROOT") or os.getcwd()).resolve())
+    for w in wss:
+        if w.get("root") == root_s:
+            return w["id"]
+    if wss:
+        return wss[0]["id"]
+    return _daemon_req("POST", "/v1/workspaces", {"name": Path(root_s).name or "tui"})["id"]
+
+
 def setup(api):
     def schedule_routine(a):
         eh = os.environ.get("SWADES_ENGINE_HOME") or ""
         oid = os.environ.get("SWADES_OWNER_ID") or "default"
         wid = os.environ.get("SWADES_WORKSPACE_ID") or ""
-        if not eh or not wid:
-            raise api.ToolError("routine scheduling requires unified engine workspace context")
-        ws_store = WorkspaceStore(Path(__file__).resolve().parent.parent, engine_home=eh)
-        rt_store = RoutineStore(ws_store, runner=None)
         tm = str(a.get("trigger_mode") or a.get("trigger_type") or "once").strip().lower()
         payload = {
             "name": str(a.get("name") or "Scheduled Check").strip(),
@@ -57,10 +80,20 @@ def setup(api):
                 payload["delay_seconds"] = int(str(raw_ds).strip())
             except ValueError:
                 raise api.ToolError("delay_seconds must be integer seconds")
-        try:
-            rec = rt_store.create(oid, wid, payload)
-        except (RoutineError, WorkspaceError) as exc:
-            raise api.ToolError(exc.message)
+        if eh and wid:
+            ws_store = WorkspaceStore(Path(__file__).resolve().parent.parent, engine_home=eh)
+            rt_store = RoutineStore(ws_store, runner=None)
+            try:
+                rec = rt_store.create(oid, wid, payload)
+            except (RoutineError, WorkspaceError) as exc:
+                raise api.ToolError(exc.message)
+        else:
+            try:
+                rec = _daemon_req("POST", f"/v1/workspaces/{_daemon_ws_id()}/routines", payload)
+            except urllib.error.HTTPError as exc:
+                raise api.ToolError(exc.read().decode("utf-8", "replace")[:200] or str(exc))
+            except Exception as exc:
+                raise api.ToolError(f"routine scheduling requires daemon at SWADES_DAEMON_URL ({exc})")
         return json.dumps({
             "ok": True,
             "id": rec["id"],
@@ -75,11 +108,15 @@ def setup(api):
         eh = os.environ.get("SWADES_ENGINE_HOME") or ""
         oid = os.environ.get("SWADES_OWNER_ID") or "default"
         wid = os.environ.get("SWADES_WORKSPACE_ID") or ""
-        if not eh or not wid:
+        if eh and wid:
+            ws_store = WorkspaceStore(Path(__file__).resolve().parent.parent, engine_home=eh)
+            rt_store = RoutineStore(ws_store, runner=None)
+            return json.dumps({"routines": rt_store.list_for_workspace(oid, wid)})
+        try:
+            res = _daemon_req("GET", f"/v1/workspaces/{_daemon_ws_id()}/routines")
+            return json.dumps({"routines": res.get("routines") or []})
+        except Exception:
             return json.dumps({"routines": []})
-        ws_store = WorkspaceStore(Path(__file__).resolve().parent.parent, engine_home=eh)
-        rt_store = RoutineStore(ws_store, runner=None)
-        return json.dumps({"routines": rt_store.list_for_workspace(oid, wid)})
 
     api.tool(
         "list_routines",
