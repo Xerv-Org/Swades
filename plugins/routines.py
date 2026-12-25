@@ -43,6 +43,22 @@ def setup(api):
             raise api.ToolError(exc.message)
         return json.dumps({"ok": True, "id": rec["id"], "trigger_type": rec["trigger_type"], "next_run_at": rec.get("next_run_at")})
 
+    def list_routines(_a):
+        eh = os.environ.get("SWADES_ENGINE_HOME") or ""
+        oid = os.environ.get("SWADES_OWNER_ID") or "default"
+        wid = os.environ.get("SWADES_WORKSPACE_ID") or ""
+        if not eh or not wid:
+            return json.dumps({"routines": []})
+        ws_store = WorkspaceStore(Path(__file__).resolve().parent.parent, engine_home=eh)
+        rt_store = RoutineStore(ws_store, runner=None)
+        return json.dumps({"routines": rt_store.list_for_workspace(oid, wid)})
+
+    api.tool(
+        "list_routines",
+        "List all scheduled routines currently active in this workspace.",
+        {},
+        list_routines,
+    )
     api.tool(
         "schedule_routine",
         "Create an always-on scheduled routine for the current workspace.",

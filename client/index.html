@@ -1355,7 +1355,11 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
   async function loadRoutinesList(box) {
     box.textContent = "";
     const res = await api(`/v1/workspaces/${encodeURIComponent(state.curWs.id)}/routines`);
-    for (const r of res.routines || []) {
+    const list = res.routines || [];
+    if (!list.length) {
+      box.appendChild(el("div", "meta", "No routines scheduled in this workspace yet."));
+    }
+    for (const r of list) {
       const c = el("div", "card");
       c.append(el("b", "", r.name), el("div", "", r.trigger_type === "cron" ? r.cron : (r.trigger_type === "interval" ? `Every ${r.interval_sec}s` : "Webhook")));
       const acts = el("div", "actions");
