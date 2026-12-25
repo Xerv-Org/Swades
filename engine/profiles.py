@@ -1,3 +1,4 @@
+import os
 import re
 from pathlib import Path
 
@@ -78,4 +79,8 @@ def resolve_profile(prompt, requested_profile, workspace, installed_plugins, req
         raise ValueError(f"unsupported profile: {prof}")
 
     resolved = [p for p in raw if p in installed]
+    if not (os.environ.get("MCP_SERVERS") or os.environ.get("MCP_CONFIG")):
+        resolved = [p for p in resolved if p != "mcp"]
+    if not os.environ.get("REST_HOSTS"):
+        resolved = [p for p in resolved if p != "rest"]
     return {"profile": prof, "plugins": resolved, "plugin_tools": cap}
