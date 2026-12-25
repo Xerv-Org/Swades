@@ -167,19 +167,35 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
   </aside>
 </div>
 
+<div class="modal-bg" id="welcomeModal">
+  <div class="modal" role="dialog" aria-label="Welcome to Swades" style="max-width:360px;align-items:center;text-align:center;padding:28px 22px;gap:14px">
+    <img class="mascot" src="/client/mascot.jpg" alt="Swades" style="width:56px;height:56px">
+    <b style="font-size:20px;font-weight:500;letter-spacing:-.02em">Welcome to Swades</b>
+    <input id="welcomeToken" type="password" style="width:100%" placeholder="Enter access key">
+    <input id="welcomeUrl" class="hidden" style="width:100%" placeholder="https://your-server.com">
+    <button class="primary" id="welcomeGoBtn" type="button" style="width:100%;border-radius:999px">Continue</button>
+    <button class="ghost sm" id="welcomeCustomLink" type="button" style="font-size:12px;color:var(--text-muted)">Self-hosting? Set custom server</button>
+  </div>
+</div>
+
 <div class="modal-bg" id="authModal">
   <div class="modal" role="dialog" aria-label="Settings">
     <b style="font-size:16px;font-weight:500">Settings</b>
-    <label style="font-size:12px;color:var(--text-secondary)">Engine URL
-      <input id="cfgUrl" style="width:100%;margin-top:4px" placeholder="http://127.0.0.1:6081">
+    <label style="font-size:12px;color:var(--text-secondary)">Access Key
+      <input id="cfgToken" type="password" style="width:100%;margin-top:4px" placeholder="Enter your access key">
     </label>
-    <label style="font-size:12px;color:var(--text-secondary)">Access Token
-      <input id="cfgToken" type="password" style="width:100%;margin-top:4px" placeholder="Enter your token">
-    </label>
-    <label class="row" style="font-size:13px;cursor:pointer;color:var(--text-secondary)">
-      <input id="devModeChk" type="checkbox" style="min-height:18px;width:18px"> Developer details by default
-    </label>
-    <div id="sysSummary" style="font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--text-muted)"></div>
+    <details style="border:1px solid var(--border-hairline);border-radius:12px;padding:10px 12px;background:var(--bg-canvas)">
+      <summary style="cursor:pointer;font-size:12px;color:var(--text-secondary)">Advanced</summary>
+      <div style="display:flex;flex-direction:column;gap:10px;margin-top:10px">
+        <label style="font-size:12px;color:var(--text-secondary)">Engine URL
+          <input id="cfgUrl" style="width:100%;margin-top:4px" placeholder="http://127.0.0.1:6081">
+        </label>
+        <label class="row" style="font-size:13px;cursor:pointer;color:var(--text-secondary)">
+          <input id="devModeChk" type="checkbox" style="min-height:18px;width:18px"> Developer details by default
+        </label>
+        <div id="sysSummary" style="font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--text-muted)"></div>
+      </div>
+    </details>
     <div class="row" style="justify-content:flex-end">
       <button id="cancelAuthBtn" type="button">Close</button>
       <button class="primary" id="saveAuthBtn" type="button">Save</button>
@@ -285,6 +301,12 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
     $("cfgToken").value = state.token;
     $("devModeChk").checked = state.devMode;
     $("authModal").classList.add("open");
+  }
+
+  function openWelcome() {
+    $("welcomeToken").value = state.token;
+    $("welcomeUrl").value = state.url;
+    $("welcomeModal").classList.add("open");
   }
 
   async function api(path, opts = {}) {
@@ -412,7 +434,7 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
       renderWsList();
       if (!state.curWs && state.workspaces.length) selectWorkspace(state.workspaces[0].id);
     } catch (e) {
-      if (e.status === 401) openSettings();
+      if (e.status === 401) openWelcome();
     }
   }
 
@@ -659,7 +681,7 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
     }
     const prompt = $("promptInput").value.trim();
     if (!prompt) return;
-    if (!state.token) return openSettings();
+    if (!state.token) return openWelcome();
     if (!state.curWs) {
       const ws = await api("/v1/workspaces", { method: "POST", body: JSON.stringify({ name: "My Space" }) });
       await loadWorkspaces();
@@ -677,7 +699,7 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
       if (e.status === 409 && e.data && e.data.error && e.data.error.details && e.data.error.details.active_run_id) {
         attachRun(e.data.error.details.active_run_id);
       } else if (e.status === 401) {
-        openSettings();
+        openWelcome();
       } else alert(e.message);
     }
   }
@@ -701,7 +723,7 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
   }
 
   async function openRoutines() {
-    if (!state.curWs) return openSettings();
+    if (!state.curWs) return openWelcome();
     state.drawerTab = "routines";
     $("app").classList.add("drawer-open");
     $("drawerTitle").textContent = "Always-On Routines";
@@ -730,7 +752,7 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
         }
         pIn.value = "";
         loadRoutinesList(listBox);
-      } catch (e) { if (e.status === 401) openSettings(); else alert(e.message); }
+      } catch (e) { if (e.status === 401) openWelcome(); else alert(e.message); }
     };
     form.append(nameIn, trigSel, schedIn, pIn, addBtn, secretBox);
 
@@ -779,6 +801,7 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
   document.addEventListener("keydown", (e) => {
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); $("promptInput").focus(); }
     if (e.key === "Escape") {
+      $("welcomeModal").classList.remove("open");
       $("authModal").classList.remove("open");
       $("wsModal").classList.remove("open");
       $("app").classList.remove("drawer-open");
@@ -786,6 +809,22 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
       state.drawerTab = null;
     }
   });
+
+  $("welcomeCustomLink").onclick = () => $("welcomeUrl").classList.toggle("hidden");
+  $("welcomeGoBtn").onclick = () => {
+    const tok = $("welcomeToken").value.trim();
+    if (!tok) { $("welcomeToken").focus(); return; }
+    state.token = tok;
+    if (!$("welcomeUrl").classList.contains("hidden") && $("welcomeUrl").value.trim()) {
+      state.url = $("welcomeUrl").value.trim();
+      localStorage.setItem("swades_url", state.url);
+    }
+    localStorage.setItem("swades_token", state.token);
+    $("welcomeModal").classList.remove("open");
+    pollHealth();
+    loadWorkspaces();
+  };
+  $("welcomeToken").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); $("welcomeGoBtn").click(); } });
 
   $("settingsBtn").onclick = openSettings;
   $("cancelAuthBtn").onclick = () => $("authModal").classList.remove("open");
@@ -811,13 +850,19 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
       await loadWorkspaces();
       selectWorkspace(ws.id);
     } catch (e) {
-      if (e.status === 401) { $("wsModal").classList.remove("open"); openSettings(); }
+      if (e.status === 401) { $("wsModal").classList.remove("open"); openWelcome(); }
       else alert(e.message);
     }
   };
 
+  const urlTok = new URLSearchParams(window.location.search).get("token");
+  if (urlTok) {
+    state.token = urlTok.trim();
+    localStorage.setItem("swades_token", state.token);
+    window.history.replaceState({}, "", window.location.pathname);
+  }
   renderEmptyState();
-  if (!state.token) openSettings();
+  if (!state.token) openWelcome();
   pollHealth();
   loadWorkspaces();
   setInterval(pollHealth, 10000);
