@@ -145,9 +145,26 @@ class EngineAPI:
                     self._json(handler, 200, self.workspaces.delete_workspace(owner_id, wid))
                     return True
 
-            m_act = re.fullmatch(r"/v1/workspaces/([^/]+)/(status|audit|checkpoints|undo|diff|git/sync|kill|resume|runs)", path)
+            m_act = re.fullmatch(r"/v1/workspaces/([^/]+)/(status|audit|checkpoints|undo|diff|git/sync|kill|resume|runs|artifacts(?:/raw)?)", path)
             if m_act:
                 wid, act = urllib.parse.unquote(m_act.group(1)), m_act.group(2)
+                if method == "GET" and act == "artifacts":
+                    self._json(handler, 200, {"artifacts": self.runner.list_artifacts(owner_id, wid)})
+                    return True
+                if method == "GET" and act == "artifacts/raw":
+                    rel = (qs.get("path") or [""])[0]
+                    dl = (qs.get("download") or ["0"])[0] == "1"
+                    raw, mime, fname = self.runner.read_artifact_raw(owner_id, wid, rel)
+                    handler.send_response(200)
+                    handler.send_header("Content-Type", mime)
+                    handler.send_header("X-Content-Type-Options", "nosniff")
+                    if dl:
+                        safe_fn = re.sub(r'[^A-Za-z0-9._-]', "_", fname)
+                        handler.send_header("Content-Disposition", f'attachment; filename="{safe_fn}"')
+                    self._cors_headers(handler)
+                    handler.end_headers()
+                    handler.wfile.write(raw)
+                    return True
                 if method == "GET" and act == "status":
                     self._json(handler, 200, self.runner.admin_cmd(owner_id, wid, "--status"))
                     return True

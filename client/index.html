@@ -24,8 +24,23 @@ button.sm{min-height:32px;padding:4px 10px;font-size:12px;border-radius:999px}
 button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
 .app{display:grid;grid-template-columns:248px minmax(0,1fr) 0;height:100%;width:100%}
 .app.drawer-open{grid-template-columns:248px minmax(0,1fr) 360px}
+.app.canvas-open{grid-template-columns:248px minmax(0,1fr) 45%}
 .app.side-collapsed{grid-template-columns:0 minmax(0,1fr) 0}
 .app.side-collapsed.drawer-open{grid-template-columns:0 minmax(0,1fr) 360px}
+.app.side-collapsed.canvas-open{grid-template-columns:0 minmax(0,1fr) 45%}
+.art-grid{display:flex;flex-wrap:wrap;gap:8px;margin-top:4px}
+.art-card{display:flex;align-items:center;gap:10px;padding:9px 12px;border-radius:12px;background:var(--bg-surface);border:1px solid var(--border-hairline);box-shadow:var(--rim);cursor:pointer;text-align:left;min-height:44px;max-width:280px}
+.art-card:hover{border-color:var(--border-focus);background:var(--bg-hover);transform:translateY(-1px)}
+.art-meta{display:flex;flex-direction:column;min-width:0;flex:1}
+.art-name{font-size:13px;font-weight:500;color:var(--text-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.art-sub{font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--text-secondary)}
+.art-pill{font-family:'JetBrains Mono',monospace;font-size:10px;padding:2px 7px;border-radius:999px;border:1px solid rgba(212,132,84,.4);color:var(--accent-copper)}
+.art-frame{width:100%;height:calc(100vh - 120px);min-height:380px;border:1px solid var(--border-hairline);border-radius:12px;background:#fff}
+.art-svg-bg{padding:16px;border-radius:12px;border:1px solid var(--border-hairline);background:repeating-conic-gradient(#111114 0% 25%,#18181c 0% 50%) 50%/16px 16px;display:flex;justify-content:center;align-items:center}
+.csv-table{width:100%;border-collapse:collapse;font-family:'JetBrains Mono',monospace;font-size:12px}
+.csv-table th,.csv-table td{border:1px solid var(--border-hairline);padding:6px 8px;text-align:left}
+.csv-table th{background:var(--bg-hover);color:var(--text-primary)}
+.code-ln{display:flex;gap:12px}.code-ln span:first-child{color:var(--text-muted);user-select:none;min-width:28px;text-align:right}
 .sidebar,.drawer{background:var(--bg-sidebar);border-right:1px solid var(--border-hairline);display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden}
 .drawer{border-right:0;border-left:1px solid var(--border-hairline)}
 .main{display:flex;flex-direction:column;min-width:0;min-height:0;background:var(--bg-canvas)}
@@ -99,11 +114,12 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
 .mob-only{display:none}
 .hidden{display:none !important}
 @media (max-width:767px){
-  .app,.app.drawer-open,.app.side-collapsed{grid-template-columns:minmax(0,1fr)}
+  .app,.app.drawer-open,.app.canvas-open,.app.side-collapsed,.app.side-collapsed.canvas-open{grid-template-columns:minmax(0,1fr)}
   .sidebar{display:none;position:fixed;inset:0 22% 0 0;z-index:40}
   .sidebar.mob-open{display:flex}
   .drawer{display:none;position:fixed;inset:0 0 0 10%;z-index:40}
   .app.drawer-open .drawer{display:flex}
+  .app.canvas-open .drawer{display:flex;inset:0}
   .mob-only{display:inline-flex}
 }
 </style>
@@ -135,6 +151,7 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
         <span id="wsTitle" style="font-size:14px;font-weight:500">Swades</span>
       </div>
       <div class="row" style="font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--text-muted)">
+        <button class="ghost icon" id="filesBtn" type="button" title="Workspace Files & Artifacts" aria-label="Workspace Files"></button>
         <span>⌘K</span>
       </div>
     </header>
@@ -161,7 +178,9 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
   <aside class="drawer" id="drawer">
     <div class="topbar">
       <b id="drawerTitle" style="font-size:14px;font-weight:500">Details</b>
-      <button class="ghost icon" id="closeDrawerBtn" type="button" aria-label="Close drawer"></button>
+      <div class="row" id="drawerTools">
+        <button class="ghost icon" id="closeDrawerBtn" type="button" aria-label="Close drawer"></button>
+      </div>
     </div>
     <div class="scroll" id="drawerBody"></div>
   </aside>
@@ -232,6 +251,10 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
     square: "M6 6h12v12H6z",
     shield: "M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z",
     x: "M18 6L6 18M6 6l12 12",
+    folder: "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z",
+    file: "M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6",
+    download: "M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3",
+    code: "M16 18l6-6-6-6M8 6l-6 6 6 6",
   };
 
   function icon(name, size = 16) {
@@ -263,6 +286,7 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
     drawerTab: null,
     openLogs: {},
     openDetails: {},
+    blobUrl: null,
   };
 
   function el(tag, cls, text) {
@@ -276,6 +300,7 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
   $("closeSidebarBtn").appendChild(icon("x", 16));
   $("newWsBtn").append(icon("plus", 15), el("span", "", "New Space"));
   $("sideToggleBtn").appendChild(icon("sidebar", 16));
+  $("filesBtn").appendChild(icon("folder", 16));
   $("planToggleBtn").appendChild(icon("shield", 15));
   $("routinesBtn").appendChild(icon("clock", 15));
   $("diffBtn").appendChild(icon("branch", 15));
@@ -564,6 +589,19 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
       body.appendChild(renderMarkdown(cleanProse(run.result)));
     }
 
+    if (run.artifacts && run.artifacts.length) {
+      const grid = el("div", "art-grid");
+      for (const art of run.artifacts) {
+        const card = el("button", "art-card"); card.type = "button";
+        const meta = el("div", "art-meta");
+        meta.append(el("span", "art-name", art.path), el("span", "art-sub", fmtSize(art.size)));
+        card.append(icon("file", 16), meta, el("span", "art-pill", art.action === "modified" ? "Updated" : "Created"));
+        card.onclick = () => openArtifactCanvas(art);
+        grid.appendChild(card);
+      }
+      body.appendChild(grid);
+    }
+
     const acts = el("div", "actions");
     if (run.result) {
       const cp = el("button", "ghost sm", ""); cp.type = "button";
@@ -704,11 +742,201 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
     }
   }
 
+  function fmtSize(bytes) {
+    const b = Number(bytes || 0);
+    if (b < 1024) return `${b} B`;
+    if (b < 1024 * 1024) return `${(b / 1024).toFixed(1)} KB`;
+    return `${(b / (1024 * 1024)).toFixed(1)} MB`;
+  }
+
+  function closeDrawer() {
+    $("app").classList.remove("drawer-open", "canvas-open");
+    state.drawerTab = null;
+    if (state.blobUrl) { URL.revokeObjectURL(state.blobUrl); state.blobUrl = null; }
+    const tools = $("drawerTools");
+    while (tools.firstChild && tools.firstChild !== $("closeDrawerBtn")) tools.removeChild(tools.firstChild);
+  }
+
+  function setDrawerMode(cls, title) {
+    closeDrawer();
+    $("app").classList.add(cls);
+    $("drawerTitle").textContent = title;
+  }
+
+  const CODE_EXTS = new Set(["py", "js", "ts", "tsx", "jsx", "css", "sh", "yaml", "yml", "toml", "sql", "rs", "go", "java", "c", "cpp", "h", "txt", "log", "env"]);
+  const ARTIFACT_RENDERERS = [
+    {
+      match: (m, ext) => m === "text/html" || ext === "html" || ext === "htm",
+      hasSource: true,
+      render: (blobUrl) => {
+        const f = el("iframe", "art-frame");
+        f.setAttribute("sandbox", "allow-scripts");
+        f.src = blobUrl;
+        return f;
+      },
+    },
+    {
+      match: (m, ext) => m === "image/svg+xml" || ext === "svg",
+      hasSource: true,
+      render: (blobUrl) => {
+        const box = el("div", "art-svg-bg");
+        const im = el("img"); im.src = blobUrl; im.style.maxWidth = "100%"; im.style.maxHeight = "70vh";
+        box.appendChild(im);
+        return box;
+      },
+    },
+    {
+      match: (m) => m.startsWith("image/"),
+      render: (blobUrl) => {
+        const im = el("img"); im.src = blobUrl; im.style.maxWidth = "100%"; im.style.borderRadius = "12px";
+        return im;
+      },
+    },
+    {
+      match: (m, ext) => m === "text/markdown" || ext === "md",
+      hasSource: true,
+      render: (_, text) => renderMarkdown(text),
+    },
+    {
+      match: (m, ext) => m === "text/csv" || ext === "csv",
+      hasSource: true,
+      render: (_, text) => {
+        const tbl = el("table", "csv-table");
+        const rows = text.trim().split("\n").slice(0, 200);
+        rows.forEach((r, idx) => {
+          const tr = el("tr");
+          r.split(",").forEach((cell) => tr.appendChild(el(idx === 0 ? "th" : "td", "", cell.trim())));
+          tbl.appendChild(tr);
+        });
+        return tbl;
+      },
+    },
+    {
+      match: (m, ext) => m === "application/json" || ext === "json",
+      hasSource: true,
+      render: (_, text) => {
+        let pretty = text;
+        try { pretty = JSON.stringify(JSON.parse(text), null, 2); } catch {}
+        return el("pre", "log-pre", pretty);
+      },
+    },
+    {
+      match: (m) => m.startsWith("audio/"),
+      render: (blobUrl) => { const a = el("audio"); a.controls = true; a.src = blobUrl; a.style.width = "100%"; return a; },
+    },
+    {
+      match: (m) => m.startsWith("video/"),
+      render: (blobUrl) => { const v = el("video"); v.controls = true; v.src = blobUrl; v.style.width = "100%"; v.style.borderRadius = "12px"; return v; },
+    },
+    {
+      match: (m, ext) => m === "application/pdf" || ext === "pdf",
+      render: (blobUrl) => { const f = el("iframe", "art-frame"); f.src = blobUrl; return f; },
+    },
+    {
+      match: (m, ext) => m.startsWith("text/") || CODE_EXTS.has(ext),
+      render: (_, text) => {
+        const box = el("div", "log-pre");
+        box.style.maxHeight = "calc(100vh - 120px)";
+        text.split("\n").forEach((ln, idx) => {
+          const row = el("div", "code-ln");
+          row.append(el("span", "", String(idx + 1)), el("span", "", ln || " "));
+          box.appendChild(row);
+        });
+        return box;
+      },
+    },
+    {
+      match: () => true,
+      render: (_, __, meta, dlFn) => {
+        const c = el("div", "card");
+        c.append(el("b", "", meta.path), el("div", "art-sub", `${meta.mime} • ${fmtSize(meta.size)}`));
+        const b = el("button", "primary", ""); b.append(icon("download", 15), el("span", "", "Download"));
+        b.onclick = dlFn;
+        c.appendChild(b);
+        return c;
+      },
+    },
+  ];
+
+  async function openArtifactCanvas(art) {
+    if (!state.curWs) return;
+    setDrawerMode("canvas-open", art.path);
+    state.drawerTab = "artifact";
+    const body = $("drawerBody");
+    body.textContent = "Loading…";
+    try {
+      const resp = await fetch(`${state.url.replace(/\/$/, "")}/v1/workspaces/${encodeURIComponent(state.curWs.id)}/artifacts/raw?path=${encodeURIComponent(art.path)}`, {
+        headers: state.token ? { Authorization: `Bearer ${state.token}` } : {},
+      });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const blob = await resp.blob();
+      const blobUrl = URL.createObjectURL(blob);
+      state.blobUrl = blobUrl;
+      const mime = art.mime || resp.headers.get("Content-Type") || "application/octet-stream";
+      const ext = (art.path.split(".").pop() || "").toLowerCase();
+      const isText = mime.startsWith("text/") || mime === "application/json" || mime === "image/svg+xml" || CODE_EXTS.has(ext);
+      const text = isText ? await blob.text() : "";
+      const renderer = ARTIFACT_RENDERERS.find((r) => r.match(mime, ext));
+
+      const dlFn = () => {
+        const a = document.createElement("a");
+        a.href = blobUrl; a.download = art.path.split("/").pop() || "file";
+        a.click();
+      };
+
+      const tools = $("drawerTools");
+      const closeBtn = $("closeDrawerBtn");
+      let showSource = false;
+      const renderBody = () => {
+        body.textContent = "";
+        if (showSource) body.appendChild(ARTIFACT_RENDERERS[ARTIFACT_RENDERERS.length - 2].render(blobUrl, text, art, dlFn));
+        else body.appendChild(renderer.render(blobUrl, text, art, dlFn));
+      };
+      if (renderer.hasSource) {
+        const tog = el("button", "ghost sm", "Source"); tog.type = "button";
+        tog.onclick = () => { showSource = !showSource; tog.textContent = showSource ? "Preview" : "Source"; renderBody(); };
+        tools.insertBefore(tog, closeBtn);
+      }
+      if (isText) {
+        const cp = el("button", "ghost icon", ""); cp.type = "button"; cp.title = "Copy"; cp.appendChild(icon("copy", 15));
+        cp.onclick = () => { if (navigator.clipboard) navigator.clipboard.writeText(text); };
+        tools.insertBefore(cp, closeBtn);
+      }
+      const dl = el("button", "ghost icon", ""); dl.type = "button"; dl.title = "Download"; dl.appendChild(icon("download", 15));
+      dl.onclick = dlFn;
+      tools.insertBefore(dl, closeBtn);
+      renderBody();
+    } catch (e) {
+      body.textContent = e.message;
+    }
+  }
+
+  async function openArtifactsBrowser() {
+    if (!state.curWs) return openWelcome();
+    setDrawerMode("drawer-open", "Workspace Files");
+    state.drawerTab = "files";
+    const body = $("drawerBody");
+    body.textContent = "Loading…";
+    try {
+      const res = await api(`/v1/workspaces/${encodeURIComponent(state.curWs.id)}/artifacts`);
+      body.textContent = "";
+      const items = res.artifacts || [];
+      if (!items.length) { body.appendChild(el("div", "", "No files in this workspace yet.")); return; }
+      for (const art of items) {
+        const card = el("button", "art-card"); card.type = "button"; card.style.maxWidth = "100%";
+        const meta = el("div", "art-meta");
+        meta.append(el("span", "art-name", art.path), el("span", "art-sub", `${fmtSize(art.size)} • ${art.mime}`));
+        card.append(icon("file", 16), meta);
+        card.onclick = () => openArtifactCanvas(art);
+        body.appendChild(card);
+      }
+    } catch (e) { body.textContent = e.message; }
+  }
+
   async function openDiff() {
     if (!state.curWs) return;
+    setDrawerMode("drawer-open", "Workspace Changes");
     state.drawerTab = "diff";
-    $("app").classList.add("drawer-open");
-    $("drawerTitle").textContent = "Workspace Changes";
     const body = $("drawerBody");
     body.textContent = "Loading…";
     const d = await api(`/v1/workspaces/${encodeURIComponent(state.curWs.id)}/diff`);
@@ -724,9 +952,8 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
 
   async function openRoutines() {
     if (!state.curWs) return openWelcome();
+    setDrawerMode("drawer-open", "Always-On Routines");
     state.drawerTab = "routines";
-    $("app").classList.add("drawer-open");
-    $("drawerTitle").textContent = "Always-On Routines";
     const body = $("drawerBody");
     body.textContent = "";
 
@@ -786,7 +1013,8 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
     else $("app").classList.toggle("side-collapsed");
   };
   $("closeSidebarBtn").onclick = () => $("sidebar").classList.remove("mob-open");
-  $("closeDrawerBtn").onclick = () => { $("app").classList.remove("drawer-open"); state.drawerTab = null; };
+  $("closeDrawerBtn").onclick = closeDrawer;
+  $("filesBtn").onclick = openArtifactsBrowser;
   $("planToggleBtn").onclick = () => {
     state.planMode = !state.planMode;
     $("planToggleBtn").classList.toggle("copper", state.planMode);
@@ -804,9 +1032,8 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
       $("welcomeModal").classList.remove("open");
       $("authModal").classList.remove("open");
       $("wsModal").classList.remove("open");
-      $("app").classList.remove("drawer-open");
+      closeDrawer();
       $("sidebar").classList.remove("mob-open");
-      state.drawerTab = null;
     }
   });
 

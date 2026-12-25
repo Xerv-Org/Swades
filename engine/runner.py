@@ -1,5 +1,6 @@
 import fcntl
 import json
+import mimetypes
 import os
 import re
 import shutil
@@ -16,6 +17,62 @@ from engine.profiles import discover_installed_plugins, resolve_profile
 from engine.workspaces import WorkspaceError, atomic_write_json
 
 SENSITIVE_ENV = frozenset({"SWADES_API_TOKEN", "SWADES_JWT_SECRET"})
+MAX_ARTIFACTS = 100
+MAX_RAW_BYTES = 25 * 1024 * 1024
+SKIP_DIRS = frozenset({".git", "__pycache__", "node_modules"})
+EXTRA_MIME = {
+    ".md": "text/markdown",
+    ".py": "text/x-python",
+    ".ts": "text/typescript",
+    ".tsx": "text/typescript",
+    ".jsx": "text/javascript",
+    ".svg": "image/svg+xml",
+    ".csv": "text/csv",
+    ".json": "application/json",
+    ".html": "text/html",
+}
+
+
+def _guess_mime(path):
+    ext = Path(path).suffix.lower()
+    if ext in EXTRA_MIME:
+        return EXTRA_MIME[ext]
+    mt, _ = mimetypes.guess_type(str(path))
+    return mt or "application/octet-stream"
+
+
+def _snapshot_workspace(root):
+    root_p = Path(root).resolve()
+    snap = {}
+    if not root_p.is_dir():
+        return snap
+    for cur, dirs, files in os.walk(root_p):
+        dirs[:] = [d for d in dirs if d not in SKIP_DIRS and not d.startswith(".swades")]
+        for fn in files:
+            if fn.startswith(".swades"):
+                continue
+            fp = Path(cur) / fn
+            try:
+                st = fp.stat()
+                rel = fp.relative_to(root_p).as_posix()
+                snap[rel] = (st.st_mtime_ns, st.st_size)
+            except OSError:
+                pass
+    return snap
+
+
+def _diff_artifacts(root, before):
+    after = _snapshot_workspace(root)
+    out = []
+    for rel in sorted(after.keys()):
+        mtime_ns, size = after[rel]
+        if rel not in before:
+            out.append({"path": rel, "size": size, "mime": _guess_mime(rel), "action": "created"})
+        elif before[rel] != (mtime_ns, size):
+            out.append({"path": rel, "size": size, "mime": _guess_mime(rel), "action": "modified"})
+        if len(out) >= MAX_ARTIFACTS:
+            break
+    return out
 
 
 class RunnerError(Exception):
@@ -158,7 +215,7 @@ class RunManager:
             env["AGENT_SANDBOX"] = "bwrap"
         return env
 
-    def _spawn_worker(self, run, ws, cli_args, sub_env, release_fn):
+    def _spawn_worker(self, run, ws, cli_args, sub_env, release_fn, pre_snap=None):
         def worker():
             proc = None
             try:
@@ -229,6 +286,7 @@ class RunManager:
                     st = "done" if rc == 0 else "error"
 
                 cur["diff_summary"] = get_diff(ws["root"], ws.get("has_git", False))
+                cur["artifacts"] = _diff_artifacts(ws["root"], pre_snap or {}) if pre_snap is not None else []
                 if run["mode"] == "plan" and rc == 0 and st in ("plan", "done"):
                     cur["status"] = "awaiting_approval"
                 elif rc == 0:
@@ -243,7 +301,7 @@ class RunManager:
                     ws_updates["last_checkpoint_id"] = cur["checkpoint_id"]
                 self.workspaces.update_workspace(run["owner_id"], ws["id"], **ws_updates)
                 ev_type = "done" if cur["status"] in ("done", "awaiting_approval") else "error"
-                self._emit_event(cur, ev_type, {"status": cur["status"], "exit_code": rc, "session_id": cur.get("session_id", ""), "result": cur.get("result", "")})
+                self._emit_event(cur, ev_type, {"status": cur["status"], "exit_code": rc, "session_id": cur.get("session_id", ""), "result": cur.get("result", ""), "artifacts": cur["artifacts"]})
             except Exception as exc:
                 with self._lock:
                     self._procs.pop(run["id"], None)
@@ -306,10 +364,12 @@ class RunManager:
                 "result": "",
                 "ledger": None,
                 "diff_summary": None,
+                "artifacts": [],
                 "events_path": str(self._events_path(ws["home"], run_id)),
                 "created_at": time.time(),
                 "finished_at": None,
             }
+            pre_snap = _snapshot_workspace(ws["root"])
             self._save_run(run)
             self.workspaces.update_workspace(owner_id, workspace_id, active_run_id=run_id)
             self._emit_event(run, "started", {
@@ -319,7 +379,7 @@ class RunManager:
                 "branch": active_branch,
             })
             sub_env = self._build_sub_env(ws, prof_info)
-            self._spawn_worker(run, ws, cli_args, sub_env, release_fn)
+            self._spawn_worker(run, ws, cli_args, sub_env, release_fn, pre_snap=pre_snap)
             return run
         except Exception:
             release_fn()
@@ -348,8 +408,9 @@ class RunManager:
             if run.get("session_id"):
                 cli_args += ["--continue", run["session_id"]]
             cli_args.append(run["prompt"])
+            pre_snap = _snapshot_workspace(ws["root"])
             self._emit_event(run, "started", {"run_id": run_id, "approved": True, "session_id": run.get("session_id", "")})
-            self._spawn_worker(run, ws, cli_args, self._build_sub_env(ws, prof_info), release_fn)
+            self._spawn_worker(run, ws, cli_args, self._build_sub_env(ws, prof_info), release_fn, pre_snap=pre_snap)
             return run
         except Exception:
             release_fn()
@@ -459,6 +520,32 @@ class RunManager:
             except Exception:
                 entries.append({"raw": ln})
         return {"entries": entries, "total": total, "limit": limit, "offset": offset}
+
+    def list_artifacts(self, owner_id, workspace_id):
+        ws = self.workspaces.get_workspace(owner_id, workspace_id)
+        snap = _snapshot_workspace(ws["root"])
+        items = []
+        for rel in sorted(snap.keys()):
+            mtime_ns, size = snap[rel]
+            items.append({"path": rel, "size": size, "mime": _guess_mime(rel), "mtime": mtime_ns / 1e9})
+        return items
+
+    def read_artifact_raw(self, owner_id, workspace_id, rel_path):
+        ws = self.workspaces.get_workspace(owner_id, workspace_id)
+        rel = str(rel_path or "").strip()
+        if not rel or Path(rel).is_absolute() or ".." in Path(rel).parts:
+            raise RunnerError("invalid_path", "invalid artifact path", 400)
+        root_r = Path(ws["root"]).resolve()
+        target = (root_r / rel).resolve()
+        if root_r not in target.parents:
+            raise RunnerError("forbidden_path", "path escapes workspace root", 403)
+        if not target.exists():
+            raise RunnerError("not_found", f"artifact {rel} not found", 404)
+        if not target.is_file():
+            raise RunnerError("invalid_path", "artifact path is not a file", 400)
+        if target.stat().st_size > MAX_RAW_BYTES:
+            raise RunnerError("payload_too_large", "artifact exceeds 25 MB limit", 413)
+        return target.read_bytes(), _guess_mime(target), target.name
 
     def recover_on_startup(self):
         cleared = self.workspaces.clear_stale_locks()
