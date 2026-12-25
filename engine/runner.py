@@ -1,4 +1,5 @@
 import fcntl
+import io
 import json
 import mimetypes
 import os
@@ -10,6 +11,7 @@ import sys
 import threading
 import time
 import uuid
+import zipfile
 from pathlib import Path
 
 from engine.git_ops import get_diff, isolate_run_branch
@@ -546,6 +548,18 @@ class RunManager:
         if target.stat().st_size > MAX_RAW_BYTES:
             raise RunnerError("payload_too_large", "artifact exceeds 25 MB limit", 413)
         return target.read_bytes(), _guess_mime(target), target.name
+
+    def build_artifact_archive(self, owner_id, workspace_id):
+        ws = self.workspaces.get_workspace(owner_id, workspace_id)
+        root_r = Path(ws["root"]).resolve()
+        snap = _snapshot_workspace(root_r)
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+            for rel in sorted(snap.keys()):
+                fp = (root_r / rel).resolve()
+                if root_r in fp.parents and fp.is_file():
+                    zf.write(fp, arcname=rel)
+        return buf.getvalue(), ws["id"]
 
     def recover_on_startup(self):
         cleared = self.workspaces.clear_stale_locks()

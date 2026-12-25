@@ -131,6 +131,24 @@ class TestArtifacts(unittest.TestCase):
         cx, _, _ = self._req("GET", "/v1/workspaces/ws-ta/artifacts/raw?path=hello.txt", token=tb)
         self.assertEqual(cx, 404)
 
+    def test_03_archive_zip_export(self):
+        import io
+        import zipfile
+        c, _, wraw = self._req("POST", "/v1/workspaces", {"id": "ws-zip"})
+        self.assertEqual(c, 201)
+        ws = json.loads(wraw)
+        root = Path(ws["root"])
+        (root / "src").mkdir()
+        (root / "src" / "app.py").write_text("x = 1\n", encoding="utf-8")
+        (root / "__pycache__").mkdir()
+        (root / "__pycache__" / "x.pyc").write_bytes(b"00")
+        cz, hdrs, zraw = self._req("GET", "/v1/workspaces/ws-zip/artifacts/archive")
+        self.assertEqual(cz, 200)
+        self.assertEqual(hdrs.get("Content-Type"), "application/zip")
+        self.assertIn("ws-zip.zip", hdrs.get("Content-Disposition", ""))
+        with zipfile.ZipFile(io.BytesIO(zraw)) as zf:
+            self.assertEqual(zf.namelist(), ["src/app.py"])
+
 
 if __name__ == "__main__":
     unittest.main()

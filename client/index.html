@@ -41,6 +41,13 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
 .csv-table th,.csv-table td{border:1px solid var(--border-hairline);padding:6px 8px;text-align:left}
 .csv-table th{background:var(--bg-hover);color:var(--text-primary)}
 .code-ln{display:flex;gap:12px}.code-ln span:first-child{color:var(--text-muted);user-select:none;min-width:28px;text-align:right}
+.proj-split{display:grid;grid-template-columns:190px minmax(0,1fr);gap:12px;height:100%;min-height:0}
+.proj-tree{border-right:1px solid var(--border-hairline);padding-right:8px;overflow-y:auto;display:flex;flex-direction:column;gap:4px}
+.proj-file{display:flex;align-items:center;gap:6px;padding:6px 8px;border-radius:8px;font-family:'JetBrains Mono',monospace;font-size:11.5px;color:var(--text-secondary);background:transparent;border:0;text-align:left;width:100%;min-height:32px;cursor:pointer}
+.proj-file:hover{background:var(--bg-hover);color:var(--text-primary)}
+.proj-file.active{background:var(--bg-surface);color:var(--text-primary)}
+.proj-view{min-width:0;overflow-y:auto}
+@media (max-width:767px){.proj-split{grid-template-columns:1fr}}
 .sidebar,.drawer{background:var(--bg-sidebar);border-right:1px solid var(--border-hairline);display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden}
 .drawer{border-right:0;border-left:1px solid var(--border-hairline)}
 .main{display:flex;flex-direction:column;min-width:0;min-height:0;background:var(--bg-canvas)}
@@ -590,14 +597,25 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
     }
 
     if (run.artifacts && run.artifacts.length) {
+      const isBundle = run.artifacts.length >= 4 || run.artifacts.some((a) => a.path.includes("/"));
       const grid = el("div", "art-grid");
-      for (const art of run.artifacts) {
-        const card = el("button", "art-card"); card.type = "button";
+      if (isBundle) {
+        const card = el("button", "art-card"); card.type = "button"; card.style.maxWidth = "340px";
         const meta = el("div", "art-meta");
-        meta.append(el("span", "art-name", art.path), el("span", "art-sub", fmtSize(art.size)));
-        card.append(icon("file", 16), meta, el("span", "art-pill", art.action === "modified" ? "Updated" : "Created"));
-        card.onclick = () => openArtifactCanvas(art);
+        const wsName = (state.curWs && (state.curWs.name || state.curWs.id)) || "Project";
+        meta.append(el("span", "art-name", `${wsName} • ${run.artifacts.length} files`), el("span", "art-sub", run.artifacts.slice(0, 3).map((a) => a.path).join(", ")));
+        card.append(icon("folder", 16), meta, el("span", "art-pill", "Repo"));
+        card.onclick = () => openProjectCanvas(run.artifacts);
         grid.appendChild(card);
+      } else {
+        for (const art of run.artifacts) {
+          const card = el("button", "art-card"); card.type = "button";
+          const meta = el("div", "art-meta");
+          meta.append(el("span", "art-name", art.path), el("span", "art-sub", fmtSize(art.size)));
+          card.append(icon("file", 16), meta, el("span", "art-pill", art.action === "modified" ? "Updated" : "Created"));
+          card.onclick = () => openArtifactCanvas(art);
+          grid.appendChild(card);
+        }
       }
       body.appendChild(grid);
     }
@@ -857,6 +875,91 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
       },
     },
   ];
+
+  async function renderArtifactInto(art, targetEl) {
+    targetEl.textContent = "Loading…";
+    if (state.blobUrl) { URL.revokeObjectURL(state.blobUrl); state.blobUrl = null; }
+    const resp = await fetch(`${state.url.replace(/\/$/, "")}/v1/workspaces/${encodeURIComponent(state.curWs.id)}/artifacts/raw?path=${encodeURIComponent(art.path)}`, {
+      headers: state.token ? { Authorization: `Bearer ${state.token}` } : {},
+    });
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const blob = await resp.blob();
+    const blobUrl = URL.createObjectURL(blob);
+    state.blobUrl = blobUrl;
+    const mime = art.mime || resp.headers.get("Content-Type") || "application/octet-stream";
+    const ext = (art.path.split(".").pop() || "").toLowerCase();
+    const isText = mime.startsWith("text/") || mime === "application/json" || mime === "image/svg+xml" || CODE_EXTS.has(ext);
+    const text = isText ? await blob.text() : "";
+    const renderer = ARTIFACT_RENDERERS.find((r) => r.match(mime, ext));
+    const dlFn = () => {
+      const a = document.createElement("a");
+      a.href = blobUrl; a.download = art.path.split("/").pop() || "file";
+      a.click();
+    };
+    targetEl.textContent = "";
+    targetEl.appendChild(renderer.render(blobUrl, text, art, dlFn));
+    return { blobUrl, mime, ext, isText, text, renderer, dlFn };
+  }
+
+  async function downloadArchive() {
+    if (!state.curWs) return;
+    const resp = await fetch(`${state.url.replace(/\/$/, "")}/v1/workspaces/${encodeURIComponent(state.curWs.id)}/artifacts/archive`, {
+      headers: state.token ? { Authorization: `Bearer ${state.token}` } : {},
+    });
+    if (!resp.ok) return alert(`HTTP ${resp.status}`);
+    const blob = await resp.blob();
+    const u = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = u; a.download = `${state.curWs.id}.zip`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(u), 2000);
+  }
+
+  async function openProjectCanvas(artifacts) {
+    if (!state.curWs || !artifacts.length) return;
+    const wsName = state.curWs.name || state.curWs.id;
+    setDrawerMode("canvas-open", `${wsName} • ${artifacts.length} files`);
+    state.drawerTab = "project";
+    const tools = $("drawerTools"), closeBtn = $("closeDrawerBtn");
+    const zipBtn = el("button", "ghost sm", ""); zipBtn.type = "button";
+    zipBtn.append(icon("download", 13), el("span", "", "Download .zip"));
+    zipBtn.onclick = downloadArchive;
+    tools.insertBefore(zipBtn, closeBtn);
+    if (state.curWs.has_git) {
+      const dfBtn = el("button", "ghost sm", "Diff"); dfBtn.type = "button"; dfBtn.onclick = openDiff;
+      tools.insertBefore(dfBtn, closeBtn);
+    }
+    const unBtn = el("button", "ghost sm", "Undo"); unBtn.type = "button";
+    unBtn.onclick = async () => {
+      if (!confirm("Undo workspace changes?")) return;
+      await api(`/v1/workspaces/${encodeURIComponent(state.curWs.id)}/undo`, { method: "POST", body: JSON.stringify({}) });
+      selectWorkspace(state.curWs.id);
+    };
+    tools.insertBefore(unBtn, closeBtn);
+
+    const body = $("drawerBody");
+    body.textContent = "";
+    const split = el("div", "proj-split");
+    const tree = el("div", "proj-tree");
+    const view = el("div", "proj-view");
+    split.append(tree, view);
+    body.appendChild(split);
+
+    let activeBtn = null;
+    for (const art of artifacts) {
+      const fb = el("button", "proj-file"); fb.type = "button";
+      const d = el("span", "dot " + (art.action === "modified" ? "pulse" : "ok"));
+      const nm = el("span", "", art.path); nm.style.overflow = "hidden"; nm.style.textOverflow = "ellipsis"; nm.style.whiteSpace = "nowrap";
+      fb.append(d, nm);
+      fb.onclick = async () => {
+        if (activeBtn) activeBtn.classList.remove("active");
+        activeBtn = fb; fb.classList.add("active");
+        try { await renderArtifactInto(art, view); } catch (e) { view.textContent = e.message; }
+      };
+      tree.appendChild(fb);
+    }
+    if (tree.firstChild) tree.firstChild.click();
+  }
 
   async function openArtifactCanvas(art) {
     if (!state.curWs) return;

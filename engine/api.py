@@ -145,11 +145,21 @@ class EngineAPI:
                     self._json(handler, 200, self.workspaces.delete_workspace(owner_id, wid))
                     return True
 
-            m_act = re.fullmatch(r"/v1/workspaces/([^/]+)/(status|audit|checkpoints|undo|diff|git/sync|kill|resume|runs|artifacts(?:/raw)?)", path)
+            m_act = re.fullmatch(r"/v1/workspaces/([^/]+)/(status|audit|checkpoints|undo|diff|git/sync|kill|resume|runs|artifacts(?:/(?:raw|archive))?)", path)
             if m_act:
                 wid, act = urllib.parse.unquote(m_act.group(1)), m_act.group(2)
                 if method == "GET" and act == "artifacts":
                     self._json(handler, 200, {"artifacts": self.runner.list_artifacts(owner_id, wid)})
+                    return True
+                if method == "GET" and act == "artifacts/archive":
+                    raw_zip, safe_wid = self.runner.build_artifact_archive(owner_id, wid)
+                    handler.send_response(200)
+                    handler.send_header("Content-Type", "application/zip")
+                    handler.send_header("X-Content-Type-Options", "nosniff")
+                    handler.send_header("Content-Disposition", f'attachment; filename="{safe_wid}.zip"')
+                    self._cors_headers(handler)
+                    handler.end_headers()
+                    handler.wfile.write(raw_zip)
                     return True
                 if method == "GET" and act == "artifacts/raw":
                     rel = (qs.get("path") or [""])[0]
