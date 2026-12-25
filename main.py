@@ -1160,6 +1160,8 @@ class LLM:
                     wait = float(exc.headers.get("retry-after") or delay)
                 except ValueError:
                     wait = delay
+                if wait > 30:
+                    raise AgentError(f"api {exc.code}: rate-limited for {int(wait)}s; {clip(detail, 400)}")
                 reason = f"api {exc.code}"
             except (OSError, ValueError, http.client.HTTPException) as exc:
                 if attempt == cfg.retries:
