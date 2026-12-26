@@ -58,6 +58,10 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
 .rt-pill.copper{color:var(--accent-copper);border-color:rgba(212,132,84,.38);background:rgba(212,132,84,.08)}
 .toast-wrap{position:fixed;top:14px;right:14px;z-index:70;display:flex;flex-direction:column;gap:8px;max-width:340px}
 .toast{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border-radius:12px;background:#141414;border:1px solid rgba(212,132,84,.4);box-shadow:0 12px 32px rgba(0,0,0,.6);font-size:13px;color:var(--text-primary)}
+.prof-bar{margin-top:auto;padding:10px 12px;border-top:1px solid var(--border-hairline);display:flex;align-items:center;justify-content:space-between;gap:8px;background:rgba(255,255,255,.015)}
+.prof-meta{display:flex;flex-direction:column;min-width:0;line-height:1.25}
+.prof-name{font-size:12.5px;font-weight:500;color:var(--text-primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.prof-prov{font-size:11px;color:var(--text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 @media (max-width:767px){.proj-split{grid-template-columns:1fr}}
 .sidebar,.drawer{background:var(--bg-sidebar);border-right:1px solid var(--border-hairline);display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden}
 .drawer{border-right:0;border-left:1px solid var(--border-hairline)}
@@ -170,6 +174,7 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
       <button id="newWsBtn" type="button" style="width:100%;justify-content:flex-start"></button>
     </div>
     <div class="scroll" style="padding:4px 12px" id="wsList"></div>
+    <div class="prof-bar hidden" id="profileBar"></div>
   </aside>
 
   <main class="main">
@@ -1327,7 +1332,7 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
     const body = $("drawerBody");
     body.textContent = "Loading…";
     try {
-      const r = await api("/api/connectors?user=default");
+      const r = await api("/api/connectors");
       state.connectors = r.connectors || [];
       renderConnectorsDrawer();
     } catch (e) { body.textContent = e.message; }
@@ -1559,11 +1564,8 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
     }
     localStorage.setItem("swades_token", state.token);
     $("welcomeModal").classList.remove("open");
-    window.addEventListener("message", (e) => {
-    if (e.data && e.data.type === "swades:connector_connected" && state.drawerTab === "connectors") openConnectors();
-  });
-
-  pollHealth();
+    pollHealth();
+    renderProfileBar();
     loadWorkspaces();
   };
   $("welcomeToken").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); $("welcomeGoBtn").click(); } });
@@ -1578,11 +1580,8 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
     localStorage.setItem("swades_token", state.token);
     localStorage.setItem("swades_dev", state.devMode ? "1" : "0");
     $("authModal").classList.remove("open");
-    window.addEventListener("message", (e) => {
-    if (e.data && e.data.type === "swades:connector_connected" && state.drawerTab === "connectors") openConnectors();
-  });
-
-  pollHealth();
+    pollHealth();
+    renderProfileBar();
     loadWorkspaces();
   };
 
@@ -1643,7 +1642,60 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
     } catch {}
   }
 
+  function parseJwtClaims(tok) {
+    try {
+      const parts = String(tok || "").split(".");
+      if (parts.length !== 3) return null;
+      const b64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+      return JSON.parse(atob(b64));
+    } catch { return null; }
+  }
+
+  function renderProfileBar() {
+    const bar = $("profileBar");
+    if (!bar) return;
+    if (!state.token) { bar.classList.add("hidden"); return; }
+    bar.classList.remove("hidden");
+    bar.textContent = "";
+    const claims = parseJwtClaims(state.token);
+    const prov = (claims && claims.provider) || (claims && String(claims.sub || "").startsWith("g_") ? "google" : (claims && String(claims.sub || "").startsWith("ntk_") ? "netuark" : "key"));
+    const left = el("div", "row"); left.style.flex = "1";
+    if (prov === "google") {
+      const g = document.createElementNS(SVG_NS, "svg");
+      g.setAttribute("width", "18"); g.setAttribute("height", "18"); g.setAttribute("viewBox", "0 0 24 24"); g.style.flexShrink = "0";
+      for (const [fill, d] of [
+        ["#4285F4", "M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17z"],
+        ["#34A853", "M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24z"],
+        ["#FBBC05", "M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14z"],
+        ["#EA4335", "M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96z"],
+      ]) {
+        const p = document.createElementNS(SVG_NS, "path"); p.setAttribute("fill", fill); p.setAttribute("d", d); g.appendChild(p);
+      }
+      left.appendChild(g);
+    } else {
+      const img = el("img", "");
+      img.src = prov === "netuark" ? "/client/netuark-logo.jpg" : "/client/mascot.jpg";
+      img.alt = prov;
+      img.style.width = "20px"; img.style.height = "20px"; img.style.borderRadius = "6px"; img.style.objectFit = "cover"; img.style.flexShrink = "0";
+      left.appendChild(img);
+    }
+    const meta = el("div", "prof-meta");
+    const label = (claims && (claims.name || claims.email || claims.sub)) || "Owner";
+    const via = prov === "google" ? "Signed in via Google" : (prov === "netuark" ? "Signed in via NeTuArk" : "Access Key");
+    meta.append(el("span", "prof-name", label), el("span", "prof-prov", via));
+    left.appendChild(meta);
+    const outBtn = el("button", "ghost sm", "Sign out"); outBtn.type = "button";
+    outBtn.onclick = () => {
+      localStorage.removeItem("swades_token");
+      state.token = "";
+      if (window.location.pathname.startsWith("/swades")) window.location.href = "/swades/logout";
+      else { renderProfileBar(); openWelcome(); }
+    };
+    bar.append(left, outBtn);
+  }
+
   pollHealth();
+  renderProfileBar();
   loadWorkspaces();
   pollApprovals();
   setInterval(pollHealth, 10000);
