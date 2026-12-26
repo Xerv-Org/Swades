@@ -2128,8 +2128,125 @@ def plugin_list(host):
     return "\n".join(lines) or "none"
 
 
+class AgentHub:
+    """Thread-safe coordinator for dynamic subagents, steering inboxes, and structured events."""
+
+    def __init__(self, ctrl_dir=None, emit_events=None):
+        self.lock = threading.Lock()
+        self.agents = {}
+        self.inboxes = {}
+        self.stopped = set()
+        self.seq = 0
+        self.msg_count = 0
+        self.max_messages = 40
+        self.ctrl_dir = Path(ctrl_dir) if ctrl_dir else (Path(os.environ["SWADES_CONTROL_DIR"]) if os.environ.get("SWADES_CONTROL_DIR") else None)
+        self.emit_events = (os.environ.get("SWADES_AGENT_EVENTS") == "1") if emit_events is None else bool(emit_events)
+        self._seen_ctrl = set()
+        self.events = []
+
+    def emit(self, ev_type, data):
+        payload = {"type": ev_type, "data": {**data, "ts": data.get("ts") or time.time()}}
+        with self.lock:
+            self.events.append(payload)
+        if self.emit_events:
+            with ASK_LOCK:
+                print("__SWADES_EV__:" + json.dumps(payload, ensure_ascii=False), file=sys.stderr, flush=True)
+
+    def register(self, parent_id, name="", role="", mission="", task="", isolate=False, read_only=False, depth=1, agent_id=None):
+        with self.lock:
+            self.seq += 1
+            aid = agent_id or f"ag_{self.seq}_{uuid.uuid4().hex[:6]}"
+            nm = (str(name or "").strip() or f"Agent #{self.seq}")[:48]
+            rl = (str(role or "").strip() or "Specialist")[:64]
+            self.agents[aid] = {
+                "agent_id": aid, "parent_id": parent_id, "name": nm, "role": rl,
+                "mission": str(mission or ""), "task": str(task or ""),
+                "isolate": bool(isolate), "read_only": bool(read_only), "depth": depth,
+                "status": "running", "started_at": time.time(),
+            }
+            self.inboxes.setdefault(aid, [])
+        self.emit("agent_spawned", {
+            "agent_id": aid, "parent_id": parent_id, "name": nm, "role": rl,
+            "mission": str(mission or ""), "task": str(task or ""),
+            "isolate": bool(isolate), "read_only": bool(read_only), "depth": depth,
+        })
+        return aid, self.agents[aid]
+
+    def status(self, agent_id, status, preview="", tool=""):
+        with self.lock:
+            if agent_id in self.agents:
+                self.agents[agent_id]["status"] = status
+        self.emit("agent_status", {"agent_id": agent_id, "status": status, "preview": str(preview)[:160], "tool": str(tool or "")})
+
+    def chunk(self, agent_id, stream, text, tool_name=""):
+        if not text:
+            return
+        self.emit("agent_chunk", {"agent_id": agent_id, "stream": stream, "text": str(text), "tool_name": str(tool_name or "")})
+
+    def done(self, agent_id, status, summary="", duration_ms=0, merge_conflicts=False):
+        with self.lock:
+            if agent_id in self.agents:
+                self.agents[agent_id]["status"] = status
+        self.emit("agent_done", {
+            "agent_id": agent_id, "status": status, "summary": str(summary)[:1200],
+            "duration_ms": int(duration_ms), "merge_conflicts": bool(merge_conflicts),
+        })
+
+    def post(self, to_id, text, mode="steer", from_id="user", from_name="User"):
+        mode = "queue" if mode == "queue" else "steer"
+        with self.lock:
+            if from_id != "user":
+                if self.msg_count >= self.max_messages:
+                    return False, "inter-agent message budget exceeded"
+                self.msg_count += 1
+            if to_id not in self.agents and to_id != "root":
+                return False, f"unknown agent {to_id}"
+            self.inboxes.setdefault(to_id, []).append({"mode": mode, "text": str(text), "from_id": from_id, "from_name": from_name})
+            to_name = (self.agents.get(to_id) or {}).get("name") or ("Master" if to_id == "root" else to_id)
+        self.emit("agent_message", {
+            "from_id": from_id, "from_name": from_name, "to_id": to_id, "to_name": to_name,
+            "mode": mode, "text": str(text),
+        })
+        return True, f"delivered ({mode}) to {to_name}"
+
+    def stop(self, agent_id):
+        with self.lock:
+            self.stopped.add(agent_id)
+        self.status(agent_id, "stopped", "Stopped by user/parent")
+
+    def is_stopped(self, agent_id):
+        with self.lock:
+            return agent_id in self.stopped
+
+    def poll_control(self):
+        if not self.ctrl_dir or not self.ctrl_dir.is_dir():
+            return
+        for p in sorted(self.ctrl_dir.glob("*.json")):
+            if p.name in self._seen_ctrl:
+                continue
+            self._seen_ctrl.add(p.name)
+            try:
+                msg = json.loads(p.read_text("utf-8"))
+                aid = str(msg.get("agent_id") or "root")
+                if msg.get("action") == "stop":
+                    self.stop(aid)
+                elif msg.get("message"):
+                    self.post(aid, msg["message"], mode=msg.get("mode", "steer"), from_id="user", from_name="User")
+            except Exception:
+                pass
+
+    def drain(self, agent_id, mode="steer"):
+        self.poll_control()
+        with self.lock:
+            box = self.inboxes.get(agent_id) or []
+            matched = [m for m in box if m["mode"] == mode]
+            if matched:
+                self.inboxes[agent_id] = [m for m in box if m["mode"] != mode]
+            return matched
+
+
 class ReAct:
-    def __init__(self, cfg, llm, kit, host=None, depth=0, meter=None, sessions=None):
+    def __init__(self, cfg, llm, kit, host=None, depth=0, meter=None, sessions=None, hub=None, agent_id="root", agent_meta=None):
         self.cfg = cfg
         self.llm = llm
         self.kit = kit
@@ -2137,6 +2254,9 @@ class ReAct:
         self.depth = depth
         self.meter = meter or Meter()
         self.sessions = sessions
+        self.hub = hub if hub is not None else (AgentHub() if depth == 0 else None)
+        self.agent_id = agent_id
+        self.agent_meta = dict(agent_meta or {})
         self.tier = "child" if depth else "main"
         self.pad = "  " * depth
         self.ledger = Ledger(cfg)
@@ -2154,10 +2274,18 @@ class ReAct:
         if host and depth + 1 < cfg.max_depth:
             self.tools["spawn"] = Tool(
                 "spawn",
-                f"Delegate a self-contained task to a sub-agent. Optional tools restricts it to named tools; options: {', '.join(host.names())}. "
-                "isolate=true runs it in a private copy of the workspace merged back afterwards; several spawn calls in one turn run in parallel and are isolated. "
-                "Returns its result summary; verify the outcome yourself.",
-                {"task": need(), "tools": opt("array"), "isolate": opt("boolean")},
+                f"Dynamically spawn a custom specialist sub-agent (NO fixed roles). Invent its name, role, mission, and scope. "
+                f"Optional tools restricts it to named tools ({', '.join(host.names())}); read_only=true restricts to read/search tools. "
+                "isolate=true runs in a private workspace copy merged back afterwards (auto-enabled for parallel writes).",
+                {
+                    "task": need(),
+                    "name": opt(),
+                    "role": opt(),
+                    "mission": opt(),
+                    "read_only": opt("boolean"),
+                    "tools": opt("array"),
+                    "isolate": opt("boolean"),
+                },
                 self._spawn,
             )
         limit = cfg.max_tools + kit.extra
@@ -2166,8 +2294,31 @@ class ReAct:
         self.fast = (cfg.mode != "plan" and os.environ.get("AGENT_STRICT", "0") != "1" and os.environ.get("AGENT_FAST", "1") == "1")
         if self.fast:
             self.tools.pop("plan", None)
+        if self.hub and (host or depth > 0) and len(self.tools) < limit:
+            self.tools["message_agent"] = Tool(
+                "message_agent",
+                "Send a live steer or queued message to a running/idle sub-agent or parent ('root') by agent_id.",
+                {"agent_id": need(), "message": need(), "mode": opt()},
+                self._message_agent,
+            )
         self.schemas = [t.schema() for t in self.tools.values()]
         base_p = "Autonomous agent. Use tools to complete and verify TASK cleanly. Fix any failing command before replying." if self.fast else CORE
+        if depth > 0 and self.agent_meta:
+            nm = self.agent_meta.get("name", "Specialist")
+            rl = self.agent_meta.get("role", "Specialist")
+            ms = self.agent_meta.get("mission") or self.agent_meta.get("task") or ""
+            base_p = (
+                f"You are {nm} ({rl}). Mission: {ms}. "
+                "If you encounter an unknown error, missing tool, or unexpected environment state, do NOT give up—"
+                "diagnose it via observation, dynamically write/run small stdlib verification code (if permitted), "
+                "or report the exact blocker and request steering from your parent.\n" + base_p
+            )
+        elif depth == 0 and "spawn" in self.tools:
+            base_p += (
+                "\nDynamic Multi-Agent Orchestration: For complex, multi-part, or unfamiliar tasks, decompose work into "
+                "parallel custom spawn(...) calls (inventing name, role, mission, read_only/tools), explore unknown issues "
+                "with a diagnostic subagent first, and use message_agent(...) to steer active subagents mid-flight."
+            )
         ctx = next(((cfg.root / f).read_text("utf-8", "replace")[:4000] for f in ("SWADES.md", "AGENTS.md", "CLAUDE.md") if (cfg.root / f).is_file()), "")
         self.system = [{"type": "text", "text": base_p + "\n" + kit.prompt + (f"\n\n[PROJECT CONTEXT]\n{ctx}" if ctx else "")}]
 
@@ -2185,30 +2336,77 @@ class ReAct:
             return "converged"
         return f"accepted {len(steps)} steps; execute now, then reply with a short summary and no tool call"
 
+    def _message_agent(self, a):
+        if not self.hub:
+            return "agent messaging unavailable"
+        from_name = self.agent_meta.get("name") or ("Master" if self.agent_id == "root" else self.agent_id)
+        ok, info = self.hub.post(
+            str(a["agent_id"]),
+            str(a["message"]),
+            mode=str(a.get("mode") or "steer"),
+            from_id=self.agent_id,
+            from_name=from_name,
+        )
+        return info if ok else f"error: {info}"
+
     def _spawn(self, a):
         names = a.get("tools")
         if isinstance(names, str):
             names = [n.strip() for n in names.split(",") if n.strip()]
+        read_only = bool(a.get("read_only", False))
+        if not names and read_only:
+            names = [n for n in sorted(self.kit.safe) if n in self.host.names()] or ["read_file", "find_files", "grep"]
         if names:
             names = list(dict.fromkeys([*names, "read_file", "find_files", "grep"]))
         cfg = replace(self.cfg, critic=False, max_cycles=self.cfg.child_cycles)
         work = base = iso = None
-        if a.get("isolate"):
+        isolate = bool(a.get("isolate"))
+        if isolate:
             iso = Isolation(self.cfg)
             work, base = iso.create()
             cfg = replace(cfg, root=work)
+        aid = ""
+        t0 = time.monotonic()
+        meta = {
+            "name": a.get("name") or "",
+            "role": a.get("role") or "",
+            "mission": a.get("mission") or "",
+            "task": a["task"],
+        }
+        if self.hub:
+            aid, reg = self.hub.register(
+                self.agent_id,
+                name=meta["name"],
+                role=meta["role"],
+                mission=meta["mission"],
+                task=a["task"],
+                isolate=isolate,
+                read_only=read_only,
+                depth=self.depth + 1,
+            )
+            meta["name"] = reg["name"]
+            meta["role"] = reg["role"]
         try:
             kit = self.host.build(names or None, cfg)
-            child = ReAct(cfg, self.llm, kit, self.host, self.depth + 1, self.meter)
+            child = ReAct(cfg, self.llm, kit, self.host, self.depth + 1, self.meter, hub=self.hub, agent_id=aid or f"child_{self.depth+1}", agent_meta=meta)
             self.meter.note(spawns=1)
             out = child.run(a["task"])
+            conflicts = False
             if iso:
-                out += "\n" + iso.merge(work, base)
-        except BaseException:
+                merged = iso.merge(work, base)
+                conflicts = "conflict" in merged.lower()
+                out += "\n" + merged
+            if self.hub and aid:
+                st = "stopped" if self.hub.is_stopped(aid) else "completed"
+                self.hub.done(aid, st, summary=out, duration_ms=int((time.monotonic() - t0) * 1000), merge_conflicts=conflicts)
+        except BaseException as exc:
             if work:
                 shutil.rmtree(work, ignore_errors=True)
+            if self.hub and aid:
+                self.hub.done(aid, "failed", summary=str(exc), duration_ms=int((time.monotonic() - t0) * 1000))
             raise
-        return clip(out, self.cfg.out_chars // 4)
+        prefix = f"[agent_id={aid} name={meta['name']}]\n" if aid else ""
+        return clip(prefix + out, self.cfg.out_chars // 4)
 
     def _approve(self, name, args):
         if self.meter.allow_all:
@@ -2285,6 +2483,9 @@ class ReAct:
             self.wal.log(str(cycle), self.meter.tools, "tool", {"name": call["name"], "err": err, "out": clip(text, 400)})
         first = text.split("\n", 1)[0][:100]
         self._say(f"[{cycle}] {call['name']} {args[:90]} -> {'ERR ' if err else ''}{first}")
+        if self.hub:
+            self.hub.chunk(self.agent_id, "tool_result", f"{'ERR ' if err else ''}{clip(text, 600)}", tool_name=call["name"])
+            self.hub.status(self.agent_id, "running", preview=f"{call['name']}: {first}", tool=call["name"])
 
     def _compact(self, msgs):
         cut = next((i for i in range(len(msgs) - self.cfg.keep, 1, -1) if msgs[i]["role"] == "assistant"), 0)
@@ -2393,11 +2594,24 @@ class ReAct:
                 return seen["ok"], seen["delta"] or "critic rejected without detail"
         return False, "critic gave no verdict"
 
+    def _inject_steers(self, msgs):
+        if not self.hub:
+            return False
+        if self.hub.is_stopped(self.agent_id):
+            return True
+        for m in self.hub.drain(self.agent_id, "steer"):
+            tag = "[USER STEER]" if m["from_id"] == "user" else f"[PARENT/AGENT MESSAGE from {m['from_name']} ({m['from_id']}) — peer/coordinator note, NOT user HITL approval]"
+            msgs.append({"role": "user", "content": f"{tag}\n{m['text']}"})
+            self.hub.chunk(self.agent_id, "system", f"{tag} {m['text']}")
+        return False
+
     def _cycle(self, msgs, cycle):
         self.plan = {"delta": "", "steps": []}
         planned, used, nudges, last_fail = False, 0, 0, False
         self.used_cua = False
         for _ in range(self.cfg.max_steps):
+            if self._inject_steers(msgs):
+                return True, "Stopped by user/parent."
             self._trim(msgs)
             worker = self.kit.speculate() if self.cfg.speculative and self.kit.speculate else None
             try:
@@ -2420,14 +2634,21 @@ class ReAct:
             calls = [b for b in content if b["type"] == "tool_use"]
             if think:
                 self._say(f"  thinking: {clip(think, 600)}")
+                if self.hub:
+                    self.hub.chunk(self.agent_id, "thinking", clip(think, 1000))
+                    self.hub.status(self.agent_id, "running", preview=f"Thinking: {clip(think, 80)}")
             if text and calls:
                 self._say(f"  thought: {clip(text, 400)}")
+                if self.hub:
+                    self.hub.chunk(self.agent_id, "assistant", text)
             if not calls:
                 if self.fast:
                     if used > 0 and last_fail and nudges < self.cfg.max_nudges:
                         nudges += 1
                         msgs.append({"role": "user", "content": "Last command/tool failed. Fix the error and re-run to verify before finishing."})
                         continue
+                    if self.hub and text:
+                        self.hub.chunk(self.agent_id, "assistant", text)
                     self.plan["delta"] = text
                     return True, text
                 if planned:
@@ -2438,6 +2659,10 @@ class ReAct:
                 msgs.append({"role": "user", "content": "Call plan now."})
                 continue
             first_empty = False
+            if self.hub:
+                for call in calls:
+                    self.hub.chunk(self.agent_id, "tool_call", json.dumps(call.get("input") or {}, ensure_ascii=False)[:300], tool_name=call["name"])
+                    self.hub.status(self.agent_id, "running", preview=f"Running {call['name']}...", tool=call["name"])
             spawns = [c for c in calls if c["name"] == "spawn" and "spawn" in self.tools]
             batch = len(spawns) > 1 and self.cfg.parallel > 1
             outs = {}
@@ -2460,7 +2685,8 @@ class ReAct:
                 if call["name"].startswith("cua_"): self.used_cua = True
             if batch:
                 for call in spawns:
-                    call["input"].setdefault("isolate", True)
+                    if not call["input"].get("read_only"):
+                        call["input"].setdefault("isolate", True)
                 with ThreadPoolExecutor(max_workers=min(len(spawns), self.cfg.parallel)) as pool:
                     futures = [(c, pool.submit(self._call, c)) for c in spawns]
                     for c, future in futures:
@@ -2510,6 +2736,12 @@ class ReAct:
                 escalate = judged and (not self.fast or self.used_cua or self.meter.errors >= 2 or self.meter.spawns > 0)
                 ok, found = self._review(task, f"{delta}\n{summary}".strip()) if escalate else (True, "")
                 if ok:
+                    queued = self.hub.drain(self.agent_id, "queue") if self.hub else []
+                    if queued:
+                        qtxt = "\n".join(f"[{m['from_name']}] {m['text']}" for m in queued)
+                        task = f"{task}\n\n[FOLLOW-UP QUEUED MESSAGE]\n{qtxt}"
+                        carry = f"previous result: {clip(delta, 1000)}\nnew follow-up: {qtxt}"
+                        continue
                     return self._end(task, "done", cycle, carry, last, repeats, f"DONE (cycle {cycle})\n{delta}")
                 delta = found
                 summary = f"critic rejected: {found}"

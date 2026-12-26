@@ -265,6 +265,25 @@ class EngineAPI:
                     self._json(handler, 200, self.runner.cancel_run(owner_id, rid))
                     return True
 
+            m_ws_ag = re.fullmatch(r"/v1/workspaces/([^/]+)/agents(?:/([^/]+)(?:/(message|stop))?)?", path)
+            if m_ws_ag:
+                wid = urllib.parse.unquote(m_ws_ag.group(1))
+                aid = urllib.parse.unquote(m_ws_ag.group(2)) if m_ws_ag.group(2) else None
+                ag_act = m_ws_ag.group(3)
+                if method == "GET" and not aid:
+                    self._json(handler, 200, {"agents": self.runner.list_agents(owner_id, wid)})
+                    return True
+                if method == "GET" and aid and not ag_act:
+                    self._json(handler, 200, self.runner.get_agent(owner_id, wid, aid))
+                    return True
+                if method == "POST" and aid and ag_act == "message":
+                    d = self._read_json(handler)
+                    self._json(handler, 200, self.runner.message_agent(owner_id, wid, aid, d.get("message", ""), mode=d.get("mode", "steer")))
+                    return True
+                if method == "POST" and aid and ag_act == "stop":
+                    self._json(handler, 200, self.runner.stop_agent(owner_id, wid, aid))
+                    return True
+
             m_ws_rt = re.fullmatch(r"/v1/workspaces/([^/]+)/routines", path)
             if m_ws_rt and self.routines:
                 wid = urllib.parse.unquote(m_ws_rt.group(1))

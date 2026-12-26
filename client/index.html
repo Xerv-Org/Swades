@@ -82,6 +82,28 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
 .ws-del{opacity:0;width:26px;height:26px;min-height:26px;padding:0;border-radius:7px}
 .ws-item:hover .ws-del,.ws-item:focus-within .ws-del,.ws-item.active .ws-del{opacity:.7}
 .ws-del:hover{opacity:1 !important;color:#fca5a5}
+.ws-group{display:flex;flex-direction:column;gap:2px;margin-bottom:2px}
+.ag-list{display:flex;flex-direction:column;gap:2px;margin-left:12px;padding-left:8px;border-left:1px solid var(--border-hairline)}
+.ag-row{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:10px;cursor:pointer;border:1px solid transparent;transition:background .15s,border-color .15s}
+.ag-row:hover{background:var(--bg-hover)}
+.ag-row.active{background:var(--bg-surface);border-color:var(--border-hairline);box-shadow:var(--rim)}
+.ag-av{width:24px;height:24px;border-radius:50%;flex-shrink:0;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:600;border:1px solid rgba(255,255,255,.15);position:relative}
+.ag-av-dot{position:absolute;right:-2px;bottom:-2px;width:8px;height:8px;border-radius:50%;border:1.5px solid var(--bg-sidebar);background:var(--text-muted)}
+.ag-av-dot.running{background:var(--accent-copper);animation:pulse 1.2s infinite}
+.ag-av-dot.completed{background:var(--ok)}
+.ag-av-dot.failed,.ag-av-dot.stopped{background:var(--err)}
+.ag-mid{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+.ag-name{font-size:12.5px;font-weight:500;color:var(--text-primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ag-prev{font-size:11px;color:var(--text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ag-right{display:flex;flex-direction:column;align-items:flex-end;gap:2px;flex-shrink:0}
+.ag-time{font-family:'JetBrains Mono',monospace;font-size:10px;color:var(--text-muted)}
+.ag-unread{min-width:16px;height:16px;padding:0 5px;border-radius:999px;background:var(--accent-copper);color:#000;font-size:10px;font-weight:700;display:inline-flex;align-items:center;justify-content:center}
+.ag-hdr{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;border-radius:14px;background:var(--bg-surface);border:1px solid var(--border-hairline);box-shadow:var(--rim)}
+.ag-strip{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:4px}
+.ag-pill{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;min-height:28px;border-radius:999px;background:var(--bg-surface);border:1px solid var(--border-hairline);font-size:12px;color:var(--text-secondary)}
+.ag-pill:hover{color:var(--text-primary);border-color:var(--border-focus)}
+.steer-pill{height:28px;min-height:28px;padding:0 10px;border-radius:999px;font-size:11.5px;border:1px solid var(--border-hairline);background:var(--bg-canvas);color:var(--text-secondary)}
+.steer-pill.on{border-color:rgba(212,132,84,.5);color:var(--accent-copper);background:rgba(212,132,84,.12)}
 .canvas{max-width:740px;width:100%;margin:0 auto;display:flex;flex-direction:column;gap:20px;flex:1}
 .empty{margin:auto;text-align:center;display:flex;flex-direction:column;align-items:center;gap:18px;padding:24px;max-width:520px}
 .hero-halo{position:relative;display:flex;align-items:center;justify-content:center;width:108px;height:108px;background:radial-gradient(circle,rgba(212,132,84,.16),transparent 70%)}
@@ -180,7 +202,7 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
   <main class="main">
     <header class="topbar">
       <div class="row">
-        <button class="ghost icon" id="sideToggleBtn" type="button" title="Toggle sidebar" aria-label="Toggle sidebar"></button>
+        <button class="ghost icon" id="sideToggleBtn" type="button" title="Toggle sidebar" aria-label="Toggle sidebar" style="position:relative"><span class="conn-badge-dot hidden" id="sideAgDot"></span></button>
         <span id="wsTitle" style="font-size:14px;font-weight:500">Swades</span>
       </div>
       <div class="row" style="font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--text-muted)">
@@ -203,6 +225,7 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
             <button class="deck-btn" id="routinesBtn" type="button" title="Always-on routines" aria-label="Routines" style="position:relative"><span class="conn-badge-dot hidden" id="deckRtDot"></span></button>
             <button class="deck-btn" id="connectorsBtn" type="button" title="Connectors" aria-label="Connectors" style="position:relative"><span class="conn-badge-dot hidden" id="deckConnDot"></span></button>
             <button class="deck-btn hidden" id="diffBtn" type="button" title="View workspace diff" aria-label="View diff"></button>
+            <button class="steer-pill on hidden" id="steerModeBtn" type="button" title="Toggle Steer now vs Queue">Steer now</button>
           </div>
           <button class="send-btn" id="sendBtn" type="button" title="Send" aria-label="Send"></button>
         </div>
@@ -334,6 +357,11 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
     knownWsIds: null,
     routineCache: {},
     renderedRunStatus: {},
+    agentsByWs: {},
+    agentCache: {},
+    curAgentId: null,
+    steerMode: "steer",
+    collapsedWs: {},
   };
 
   function el(tag, cls, text) {
@@ -598,17 +626,59 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
     }
   }
 
+  function agColor(role) {
+    const pal = ["#d48454", "#60a5fa", "#34d399", "#a78bfa", "#f472b6", "#facc15"];
+    let h = 0;
+    for (const ch of String(role || "A")) h = ((h << 5) - h + ch.charCodeAt(0)) | 0;
+    return pal[Math.abs(h) % pal.length];
+  }
+
+  function fmtElapsed(ts) {
+    const s = Math.max(0, Math.round(Date.now() / 1000 - Number(ts || Date.now() / 1000)));
+    if (s < 60) return `${s}s`;
+    if (s < 3600) return `${Math.floor(s / 60)}m`;
+    return `${Math.floor(s / 3600)}h`;
+  }
+
+  function updateComposerMode() {
+    const sb = $("steerModeBtn");
+    const inp = $("promptInput");
+    if (state.curAgentId && state.agentCache[state.curAgentId]) {
+      const ag = state.agentCache[state.curAgentId];
+      inp.placeholder = `Message or steer ${ag.name || ag.agent_id}…`;
+      sb.classList.remove("hidden");
+      sb.textContent = state.steerMode === "queue" ? "Queue" : "Steer now";
+      sb.classList.toggle("on", state.steerMode === "steer");
+    } else {
+      inp.placeholder = "Ask Swades anything…";
+      sb.classList.add("hidden");
+    }
+  }
+
   function renderWsList() {
     const list = $("wsList");
     list.textContent = "";
+    let anyActiveAg = false;
     for (const w of state.workspaces) {
-      const btn = el("div", "ws-item" + (state.curWs && state.curWs.id === w.id ? " active" : ""));
+      const grp = el("div", "ws-group");
+      const ags = state.agentsByWs[w.id] || [];
+      if (ags.some((a) => a.status === "running")) anyActiveAg = true;
+      const isCurWs = state.curWs && state.curWs.id === w.id;
+      const btn = el("div", "ws-item" + (isCurWs && !state.curAgentId ? " active" : ""));
       btn.tabIndex = 0; btn.setAttribute("role", "button");
-      const left = el("div", "row"); left.style.flex = "1";
-      left.appendChild(el("span", "", w.name || w.id));
-      if (w.active_run_id) left.appendChild(el("span", "dot pulse"));
-      else if (state.unreadWs[w.id]) left.appendChild(el("span", "dot", ""));
-      if (state.unreadWs[w.id] && !w.active_run_id) left.lastChild.style.background = "var(--accent-copper)";
+      const left = el("div", "row"); left.style.flex = "1"; left.style.minWidth = "0";
+      if (ags.length) {
+        const chev = icon("chevron", 12); chev.classList.add("chev");
+        if (!state.collapsedWs[w.id]) chev.style.transform = "rotate(0deg)";
+        else chev.style.transform = "rotate(-90deg)";
+        chev.onclick = (ev) => { ev.stopPropagation(); state.collapsedWs[w.id] = !state.collapsedWs[w.id]; renderWsList(); };
+        left.appendChild(chev);
+      }
+      const nm = el("span", "", w.name || w.id);
+      nm.style.overflow = "hidden"; nm.style.textOverflow = "ellipsis"; nm.style.whiteSpace = "nowrap";
+      left.appendChild(nm);
+      if (w.active_run_id || ags.some((a) => a.status === "running")) left.appendChild(el("span", "dot pulse"));
+      else if (state.unreadWs[w.id]) { const d = el("span", "dot", ""); d.style.background = "var(--accent-copper)"; left.appendChild(d); }
       const del = el("button", "ghost ws-del", "");
       del.type = "button"; del.title = `Delete ${w.name || w.id}`;
       del.appendChild(icon("x", 13));
@@ -618,7 +688,7 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
         try {
           await api(`/v1/workspaces/${encodeURIComponent(w.id)}`, { method: "DELETE" });
           if (state.curWs && state.curWs.id === w.id) {
-            state.curWs = null; $("wsTitle").textContent = "Swades"; $("diffBtn").classList.add("hidden"); renderEmptyState();
+            state.curWs = null; state.curAgentId = null; $("wsTitle").textContent = "Swades"; $("diffBtn").classList.add("hidden"); updateComposerMode(); renderEmptyState();
           }
           await loadWorkspaces();
         } catch (e) { alert(e.message); }
@@ -626,8 +696,131 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
       btn.append(left, del);
       btn.onclick = () => selectWorkspace(w.id);
       btn.onkeydown = (ev) => { if (ev.key === "Enter" && ev.target === btn) selectWorkspace(w.id); };
-      list.appendChild(btn);
+      grp.appendChild(btn);
+
+      if (ags.length && !state.collapsedWs[w.id]) {
+        const sub = el("div", "ag-list");
+        for (const ag of ags) {
+          const row = el("div", "ag-row" + (isCurWs && state.curAgentId === ag.agent_id ? " active" : ""));
+          row.tabIndex = 0; row.setAttribute("role", "button");
+          const col = agColor(ag.role);
+          const av = el("div", "ag-av", (ag.name || "A").slice(0, 2).toUpperCase());
+          av.style.color = col; av.style.background = `${col}18`; av.style.borderColor = `${col}55`;
+          av.appendChild(el("span", `ag-av-dot ${ag.status || "running"}`));
+          const mid = el("div", "ag-mid");
+          mid.append(el("div", "ag-name", ag.name || ag.agent_id), el("div", "ag-prev", ag.last_preview || ag.task || "Working…"));
+          const right = el("div", "ag-right");
+          const t = ag.duration_ms ? `${Math.max(1, Math.round(ag.duration_ms / 1000))}s` : fmtElapsed(ag.started_at);
+          right.appendChild(el("span", "ag-time", t));
+          if (ag.unread_count > 0 && !(isCurWs && state.curAgentId === ag.agent_id)) {
+            right.appendChild(el("span", "ag-unread", String(ag.unread_count)));
+          }
+          row.append(av, mid, right);
+          row.onclick = () => selectAgent(w.id, ag.agent_id);
+          row.onkeydown = (ev) => { if (ev.key === "Enter") selectAgent(w.id, ag.agent_id); };
+          sub.appendChild(row);
+        }
+        grp.appendChild(sub);
+      }
+      list.appendChild(grp);
     }
+    const sd = $("sideAgDot");
+    if (sd) sd.classList.toggle("hidden", !anyActiveAg);
+  }
+
+  async function loadWorkspaceAgents(wsId) {
+    try {
+      const res = await api(`/v1/workspaces/${encodeURIComponent(wsId)}/agents`);
+      state.agentsByWs[wsId] = res.agents || [];
+      for (const a of state.agentsByWs[wsId]) state.agentCache[a.agent_id] = Object.assign(state.agentCache[a.agent_id] || {}, a);
+      renderWsList();
+    } catch {}
+  }
+
+  function renderAgentThread(ag) {
+    const feed = $("feed");
+    feed.textContent = "";
+    const hdr = el("div", "ag-hdr");
+    const left = el("div", "row");
+    const back = el("button", "ghost sm", "← Master"); back.type = "button";
+    back.onclick = () => { state.curAgentId = null; updateComposerMode(); renderWsList(); if (state.curWs) selectWorkspace(state.curWs.id); };
+    const col = agColor(ag.role);
+    const rolePill = el("span", "rt-pill", ag.role || "Specialist");
+    rolePill.style.color = col; rolePill.style.borderColor = `${col}55`;
+    left.append(back, el("b", "", ag.name || ag.agent_id), rolePill);
+    if (ag.isolate) left.appendChild(el("span", "rt-pill", "isolated"));
+    if (ag.read_only) left.appendChild(el("span", "rt-pill", "read-only"));
+    const right = el("div", "row");
+    const stPill = el("span", "rt-pill" + (ag.status === "running" ? " copper" : ""), ag.status || "running");
+    right.appendChild(stPill);
+    if (ag.status === "running") {
+      const stopB = el("button", "ghost sm", "Stop"); stopB.type = "button"; stopB.style.color = "#fca5a5";
+      stopB.onclick = async () => {
+        await api(`/v1/workspaces/${encodeURIComponent(state.curWs.id)}/agents/${encodeURIComponent(ag.agent_id)}/stop`, { method: "POST" });
+        selectAgent(state.curWs.id, ag.agent_id);
+      };
+      right.appendChild(stopB);
+    }
+    hdr.append(left, right);
+    feed.appendChild(hdr);
+
+    if (ag.mission || ag.task) {
+      const det = el("details", "card"); det.style.padding = "8px 12px";
+      const sum = el("summary", "", `Mission & Task`); sum.style.cursor = "pointer"; sum.style.fontSize = "12.5px"; sum.style.color = "var(--text-secondary)";
+      det.append(sum, el("div", "meta", `${ag.mission ? ag.mission + "\n\n" : ""}Task: ${ag.task || ""}`));
+      feed.appendChild(det);
+    }
+
+    const tr = ag.transcript || [];
+    for (const ev of tr) {
+      const d = ev.data || {};
+      if (ev.type === "agent_message") {
+        if (d.from_id === "user") {
+          const u = el("div", "msg user"); u.appendChild(el("div", "bubble", `${d.text || ""}${d.mode === "queue" ? "  (queued)" : ""}`)); feed.appendChild(u);
+        } else {
+          const sys = el("div", "card"); sys.style.padding = "8px 12px";
+          sys.append(el("span", "meta", `From ${d.from_name || d.from_id} (${d.mode || "steer"})`), el("div", "", d.text || ""));
+          feed.appendChild(sys);
+        }
+      } else if (ev.type === "agent_chunk") {
+        if (d.stream === "assistant") {
+          const ai = el("div", "msg ai"), row = el("div", "ai-row");
+          const av = el("img", "mascot ai-av"); av.src = "/client/mascot.jpg"; av.alt = ag.name || "Agent";
+          const bd = el("div", "ai-body"); bd.appendChild(renderMarkdown(d.text || ""));
+          row.append(av, bd); ai.appendChild(row); feed.appendChild(ai);
+        } else if (d.stream === "thinking") {
+          feed.appendChild(el("div", "meta", `💭 ${d.text}`));
+        } else if (d.stream === "tool_call") {
+          feed.appendChild(el("pre", "log-pre", `🔧 ${d.tool_name || "tool"} ${d.text || ""}`));
+        } else if (d.stream === "tool_result") {
+          feed.appendChild(el("pre", "log-pre", `↳ ${d.tool_name || "result"}: ${d.text || ""}`));
+        } else if (d.stream === "system") {
+          feed.appendChild(el("div", "meta", d.text || ""));
+        }
+      } else if (ev.type === "agent_done" && d.summary) {
+        const ai = el("div", "msg ai"), row = el("div", "ai-row");
+        const av = el("img", "mascot ai-av"); av.src = "/client/mascot.jpg"; av.alt = ag.name || "Agent";
+        const bd = el("div", "ai-body"); bd.appendChild(renderMarkdown(cleanProse(d.summary)));
+        row.append(av, bd); ai.appendChild(row); feed.appendChild(ai);
+      }
+    }
+    $("scroller").scrollTop = $("scroller").scrollHeight;
+  }
+
+  async function selectAgent(wsId, agentId) {
+    $("sidebar").classList.remove("mob-open");
+    if (!state.curWs || state.curWs.id !== wsId) {
+      await selectWorkspace(wsId);
+    }
+    state.curAgentId = agentId;
+    const ag = await api(`/v1/workspaces/${encodeURIComponent(wsId)}/agents/${encodeURIComponent(agentId)}`);
+    state.agentCache[agentId] = ag;
+    const list = state.agentsByWs[wsId] || [];
+    const idx = list.findIndex((x) => x.agent_id === agentId);
+    if (idx >= 0) list[idx].unread_count = 0;
+    updateComposerMode();
+    renderWsList();
+    renderAgentThread(ag);
   }
 
   function renderEmptyState() {
@@ -658,11 +851,14 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
   async function selectWorkspace(id) {
     $("sidebar").classList.remove("mob-open");
     if (state.sseAbort) { state.sseAbort.abort(); state.sseAbort = null; }
+    state.curAgentId = null;
+    updateComposerMode();
     delete state.unreadWs[id];
     const ws = await api(`/v1/workspaces/${encodeURIComponent(id)}`);
     state.curWs = ws;
     $("wsTitle").textContent = ws.name || ws.id;
     $("diffBtn").classList.toggle("hidden", !ws.has_git);
+    loadWorkspaceAgents(id);
     renderWsList();
     if (ws.active_run_id) { $("feed").textContent = ""; attachRun(ws.active_run_id); }
     else { renderEmptyState(); pollWorkspaceRuns(); }
@@ -797,6 +993,24 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
       };
       body.appendChild(pill);
       if (isOpen) body.appendChild(el("pre", "log-pre", (run.logs || []).join("\n") || "Starting…"));
+    }
+
+    const wsId = (state.curWs && state.curWs.id) || run.workspace_id || "";
+    const runAgs = (state.agentsByWs[wsId] || []).filter((a) => !run.id || a.run_id === run.id);
+    if (runAgs.length) {
+      const strip = el("div", "ag-strip");
+      const runningCnt = runAgs.filter((a) => a.status === "running").length;
+      strip.appendChild(el("span", "meta", runningCnt ? `⚡ ${runningCnt} running` : `⚡ ${runAgs.length} subagents`));
+      for (const ag of runAgs) {
+        const p = el("button", "ag-pill"); p.type = "button";
+        const d = el("span", `dot ${ag.status === "running" ? "pulse" : ""}`);
+        if (ag.status === "completed") d.style.background = "var(--ok)";
+        else if (ag.status === "failed" || ag.status === "stopped") d.style.background = "var(--err)";
+        p.append(d, el("span", "", ag.name || ag.agent_id));
+        p.onclick = () => selectAgent(wsId, ag.agent_id);
+        strip.appendChild(p);
+      }
+      body.appendChild(strip);
     }
 
     if (run.status === "awaiting_approval") {
@@ -940,13 +1154,16 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
             const parsed = JSON.parse(evData);
             if (evType === "log" && parsed.line) {
               runState.logs.push(parsed.line);
-              renderRunTurn(runState);
+              if (!state.curAgentId) renderRunTurn(runState);
               if (parsed.line.includes("approval_required")) pollApprovals();
+            } else if (evType === "agent_spawned" || evType === "agent_status" || evType === "agent_chunk" || evType === "agent_message" || evType === "agent_done") {
+              handleAgentSse(runState.workspace_id || (state.curWs && state.curWs.id) || "", evType, parsed, runState);
             } else if (evType === "done" || evType === "error" || evType === "cancelled") {
               const prevLogs = runState.logs;
               runState = await api(`/v1/runs/${encodeURIComponent(runId)}`);
               runState.logs = prevLogs;
-              renderRunTurn(runState);
+              if (!state.curAgentId) renderRunTurn(runState);
+              if (state.curWs) loadWorkspaceAgents(state.curWs.id);
               pollApprovals();
             }
           }
@@ -970,14 +1187,66 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
     loadWorkspaces();
   }
 
+  function handleAgentSse(wsId, evType, d, runState) {
+    const aid = d.agent_id || d.to_id || "root";
+    if (aid === "root" || !wsId) return;
+    const list = state.agentsByWs[wsId] || (state.agentsByWs[wsId] = []);
+    let ag = list.find((x) => x.agent_id === aid);
+    if (!ag && evType === "agent_spawned") {
+      ag = {
+        agent_id: aid, workspace_id: wsId, run_id: d.run_id || (runState && runState.id) || "",
+        name: d.name || aid, role: d.role || "Specialist", mission: d.mission || "", task: d.task || "",
+        isolate: !!d.isolate, read_only: !!d.read_only, status: "running",
+        last_preview: (d.task || "").slice(0, 120), started_at: d.ts || Date.now() / 1000, unread_count: 1,
+      };
+      list.push(ag);
+    }
+    if (ag) {
+      if (evType === "agent_status") { ag.status = d.status || ag.status; if (d.preview) ag.last_preview = d.preview; }
+      else if (evType === "agent_chunk" && d.stream === "assistant" && d.text) ag.last_preview = d.text.split("\n")[0].slice(0, 120);
+      else if (evType === "agent_message") ag.last_preview = `${d.from_name || "Msg"}: ${(d.text || "").slice(0, 100)}`;
+      else if (evType === "agent_done") { ag.status = d.status || "completed"; ag.duration_ms = d.duration_ms || 0; if (d.summary) ag.last_preview = d.summary.split("\n")[0].slice(0, 120); }
+      if (state.curAgentId !== aid) ag.unread_count = (ag.unread_count || 0) + 1;
+    }
+    const cached = state.agentCache[aid] || (state.agentCache[aid] = Object.assign({ transcript: [] }, ag || { agent_id: aid }));
+    if (ag) Object.assign(cached, ag);
+    cached.transcript = cached.transcript || [];
+    cached.transcript.push({ type: evType, data: d });
+    renderWsList();
+    if (state.curAgentId === aid) {
+      updateComposerMode();
+      renderAgentThread(cached);
+    } else if (runState && state.curWs && state.curWs.id === wsId) {
+      renderRunTurn(runState);
+    }
+  }
+
   async function submitPrompt() {
-    if (state.activeRunId) {
+    if (state.activeRunId && !state.curAgentId) {
       await api(`/v1/runs/${encodeURIComponent(state.activeRunId)}/cancel`, { method: "POST" });
       return;
     }
     const prompt = $("promptInput").value.trim();
     if (!prompt) return;
     if (!state.token) return openWelcome();
+    if (state.curAgentId && state.curWs) {
+      try {
+        $("promptInput").value = "";
+        $("promptInput").style.height = "auto";
+        const res = await api(`/v1/workspaces/${encodeURIComponent(state.curWs.id)}/agents/${encodeURIComponent(state.curAgentId)}/message`, {
+          method: "POST",
+          body: JSON.stringify({ message: prompt, mode: state.steerMode }),
+        });
+        const cached = state.agentCache[state.curAgentId];
+        if (cached) {
+          cached.transcript = cached.transcript || [];
+          cached.transcript.push({ type: "agent_message", data: { from_id: "user", from_name: "You", mode: state.steerMode, text: prompt } });
+          renderAgentThread(cached);
+        }
+        if (res.woke_idle && res.run_id) attachRun(res.run_id);
+      } catch (e) { alert(e.message); }
+      return;
+    }
     try {
       if (!state.curWs) {
         const ws = await api("/v1/workspaces", { method: "POST", body: JSON.stringify({ name: "My Space" }) });
@@ -1532,6 +1801,10 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
   $("planToggleBtn").onclick = () => {
     state.planMode = !state.planMode;
     $("planToggleBtn").classList.toggle("copper", state.planMode);
+  };
+  $("steerModeBtn").onclick = () => {
+    state.steerMode = state.steerMode === "steer" ? "queue" : "steer";
+    updateComposerMode();
   };
   $("diffBtn").onclick = openDiff;
   $("routinesBtn").onclick = openRoutines;

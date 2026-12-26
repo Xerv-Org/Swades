@@ -219,6 +219,11 @@ class RunManager:
         env["SWADES_OWNER_ID"] = ws["owner_id"]
         env["SWADES_WORKSPACE_ID"] = ws["id"]
         env["SWADES_ROUTINE_DEPTH"] = str((run or {}).get("spawn_depth") or 0)
+        env["SWADES_AGENT_EVENTS"] = "1"
+        if run and run.get("id"):
+            ctrl = Path(ws["home"]) / "runs" / f"{run['id']}.ctrl"
+            ctrl.mkdir(parents=True, exist_ok=True)
+            env["SWADES_CONTROL_DIR"] = str(ctrl)
         env["PYTHONUNBUFFERED"] = "1"
         env["PYTHONDONTWRITEBYTECODE"] = "1"
         if ws.get("budget_usd") is not None:
@@ -250,6 +255,13 @@ class RunManager:
                 def drain_err():
                     for line in proc.stderr:
                         ln = line.rstrip("\n")
+                        if ln.startswith("__SWADES_EV__:"):
+                            try:
+                                ev = json.loads(ln[len("__SWADES_EV__:"):])
+                                self._handle_agent_event(run, ws, ev.get("type", ""), ev.get("data") or {})
+                                continue
+                            except Exception:
+                                pass
                         stderr_lines.append(ln)
                         if ln.strip():
                             self._emit_event(run, "log", {"stream": "stderr", "line": ln})
@@ -649,6 +661,165 @@ class RunManager:
                 if root_r in fp.parents and fp.is_file():
                     zf.write(fp, arcname=rel)
         return buf.getvalue(), ws["id"]
+
+    def _agents_dir(self, ws_home):
+        d = Path(ws_home) / "agents"
+        d.mkdir(parents=True, exist_ok=True)
+        return d
+
+    def _safe_agent_id(self, agent_id):
+        aid = str(agent_id or "").strip()
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", aid):
+            raise RunnerError("invalid_agent_id", "invalid agent_id", 400)
+        return aid
+
+    def _handle_agent_event(self, run, ws, ev_type, data):
+        aid = str(data.get("agent_id") or data.get("to_id") or "root")
+        payload = {**data, "workspace_id": ws["id"], "run_id": run["id"]}
+        if aid != "root" and re.fullmatch(r"[A-Za-z0-9_-]{1,64}", aid):
+            adir = self._agents_dir(ws["home"])
+            meta_p = adir / f"{aid}.json"
+            ev_p = adir / f"{aid}.events.jsonl"
+            try:
+                cur = json.loads(meta_p.read_text(encoding="utf-8")) if meta_p.is_file() else {}
+            except Exception:
+                cur = {}
+            now = data.get("ts") or time.time()
+            if ev_type == "agent_spawned":
+                cur.update({
+                    "agent_id": aid,
+                    "parent_id": data.get("parent_id", "root"),
+                    "workspace_id": ws["id"],
+                    "run_id": run["id"],
+                    "name": data.get("name", aid),
+                    "role": data.get("role", "Specialist"),
+                    "mission": data.get("mission", ""),
+                    "task": data.get("task", ""),
+                    "isolate": bool(data.get("isolate", False)),
+                    "read_only": bool(data.get("read_only", False)),
+                    "depth": int(data.get("depth", 1)),
+                    "status": "running",
+                    "last_preview": data.get("task", "")[:120],
+                    "started_at": now,
+                    "updated_at": now,
+                    "duration_ms": 0,
+                    "unread_count": 1,
+                })
+            elif ev_type == "agent_status":
+                cur["status"] = data.get("status", cur.get("status", "running"))
+                if data.get("preview"):
+                    cur["last_preview"] = str(data["preview"])[:160]
+                cur["updated_at"] = now
+            elif ev_type == "agent_chunk":
+                cur["updated_at"] = now
+                cur["unread_count"] = int(cur.get("unread_count", 0)) + 1
+                if data.get("stream") == "assistant" and data.get("text"):
+                    cur["last_preview"] = str(data["text"]).strip().splitlines()[0][:140]
+            elif ev_type == "agent_message":
+                cur["updated_at"] = now
+                cur["unread_count"] = int(cur.get("unread_count", 0)) + 1
+                cur["last_preview"] = f"{data.get('from_name', 'Msg')}: {str(data.get('text', ''))[:100]}"
+            elif ev_type == "agent_done":
+                cur["status"] = data.get("status", "completed")
+                cur["duration_ms"] = int(data.get("duration_ms", 0))
+                cur["merge_conflicts"] = bool(data.get("merge_conflicts", False))
+                if data.get("summary"):
+                    cur["last_preview"] = str(data["summary"]).strip().splitlines()[0][:140]
+                cur["updated_at"] = now
+                cur["unread_count"] = int(cur.get("unread_count", 0)) + 1
+            if cur:
+                atomic_write_json(meta_p, cur)
+            with open(ev_p, "a", encoding="utf-8") as f:
+                f.write(json.dumps({"type": ev_type, "data": payload}, ensure_ascii=False) + "\n")
+        self._emit_event(run, ev_type, payload)
+
+    def list_agents(self, owner_id, workspace_id):
+        ws = self.workspaces.get_workspace(owner_id, workspace_id)
+        adir = self._agents_dir(ws["home"])
+        items = []
+        for p in adir.glob("*.json"):
+            try:
+                items.append(json.loads(p.read_text(encoding="utf-8")))
+            except Exception:
+                pass
+        items.sort(key=lambda x: x.get("started_at", 0))
+        return items
+
+    def get_agent(self, owner_id, workspace_id, agent_id):
+        ws = self.workspaces.get_workspace(owner_id, workspace_id)
+        aid = self._safe_agent_id(agent_id)
+        adir = self._agents_dir(ws["home"])
+        meta_p = adir / f"{aid}.json"
+        if not meta_p.is_file():
+            raise RunnerError("not_found", f"agent {aid} not found", 404)
+        meta = json.loads(meta_p.read_text(encoding="utf-8"))
+        if meta.get("unread_count"):
+            meta["unread_count"] = 0
+            atomic_write_json(meta_p, meta)
+        ev_p = adir / f"{aid}.events.jsonl"
+        transcript = []
+        if ev_p.is_file():
+            for ln in ev_p.read_text(encoding="utf-8").splitlines():
+                if ln.strip():
+                    try:
+                        transcript.append(json.loads(ln))
+                    except Exception:
+                        pass
+        return {**meta, "transcript": transcript}
+
+    def _write_control(self, ws, run_id, payload):
+        ctrl = Path(ws["home"]) / "runs" / f"{run_id}.ctrl"
+        ctrl.mkdir(parents=True, exist_ok=True)
+        fn = ctrl / f"{int(time.time() * 1000)}_{uuid.uuid4().hex[:6]}.json"
+        atomic_write_json(fn, payload)
+
+    def message_agent(self, owner_id, workspace_id, agent_id, message, mode="steer"):
+        ws = self.workspaces.get_workspace(owner_id, workspace_id)
+        aid = self._safe_agent_id(agent_id)
+        msg = str(message or "").strip()
+        if not msg:
+            raise RunnerError("empty_message", "message is required", 400)
+        mode = "queue" if mode == "queue" else "steer"
+        adir = self._agents_dir(ws["home"])
+        meta_p = adir / f"{aid}.json"
+        if aid != "root" and not meta_p.is_file():
+            raise RunnerError("not_found", f"agent {aid} not found", 404)
+        active_rid = ws.get("active_run_id") or ""
+        with self._lock:
+            is_live = bool(active_rid and active_rid in self._procs and self._procs[active_rid] is not None and self._procs[active_rid].poll() is None)
+        if is_live:
+            self._write_control(ws, active_rid, {"action": "message", "agent_id": aid, "message": msg, "mode": mode})
+            run = self._load_run(active_rid)
+            self._handle_agent_event(run, ws, "agent_message", {
+                "from_id": "user", "from_name": "You", "to_id": aid, "to_name": aid,
+                "agent_id": aid, "mode": mode, "text": msg, "ts": time.time(),
+            })
+            return {"ok": True, "delivered": mode, "run_id": active_rid, "woke_idle": False}
+        meta = json.loads(meta_p.read_text(encoding="utf-8")) if meta_p.is_file() else {}
+        if meta_p.is_file():
+            ev_p = adir / f"{aid}.events.jsonl"
+            with open(ev_p, "a", encoding="utf-8") as f:
+                f.write(json.dumps({"type": "agent_message", "data": {"from_id": "user", "from_name": "You", "to_id": aid, "agent_id": aid, "mode": mode, "text": msg, "ts": time.time()}}, ensure_ascii=False) + "\n")
+        follow = f"[Direct follow-up to subagent {meta.get('name', aid)} ({meta.get('role', 'Specialist')}) — prior task: {meta.get('task', '')}]\n{msg}"
+        run = self.start_run(owner_id, workspace_id, follow, continue_session=ws.get("last_session_id") or "")
+        return {"ok": True, "delivered": "new_run", "run_id": run["id"], "woke_idle": True}
+
+    def stop_agent(self, owner_id, workspace_id, agent_id):
+        ws = self.workspaces.get_workspace(owner_id, workspace_id)
+        aid = self._safe_agent_id(agent_id)
+        active_rid = ws.get("active_run_id") or ""
+        with self._lock:
+            is_live = bool(active_rid and active_rid in self._procs and self._procs[active_rid] is not None and self._procs[active_rid].poll() is None)
+        if is_live:
+            self._write_control(ws, active_rid, {"action": "stop", "agent_id": aid})
+        meta_p = self._agents_dir(ws["home"]) / f"{aid}.json"
+        if meta_p.is_file():
+            meta = json.loads(meta_p.read_text(encoding="utf-8"))
+            meta["status"] = "stopped"
+            meta["updated_at"] = time.time()
+            atomic_write_json(meta_p, meta)
+            return meta
+        return {"agent_id": aid, "status": "stopped"}
 
     def recover_on_startup(self):
         cleared = self.workspaces.clear_stale_locks()
