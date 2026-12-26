@@ -306,8 +306,10 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
   }
 
   const $ = (id) => document.getElementById(id);
+  const defUrl = window.location.pathname.startsWith("/swades") ? (window.location.origin + "/swades") : window.location.origin;
+  const savedUrl = localStorage.getItem("swades_url");
   const state = {
-    url: localStorage.getItem("swades_url") || window.location.origin,
+    url: (savedUrl && !(window.location.pathname.startsWith("/swades") && savedUrl === window.location.origin)) ? savedUrl : defUrl,
     token: localStorage.getItem("swades_token") || "",
     devMode: localStorage.getItem("swades_dev") === "1",
     planMode: false,
@@ -909,7 +911,7 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
     const terminal = new Set(["done", "error", "cancelled", "rejected"]);
     while (!ctrl.signal.aborted && !terminal.has(runState.status) && runState.status !== "awaiting_approval") {
       try {
-        const headers = { Authorization: `Bearer ${state.token}` };
+        const headers = { Authorization: `Bearer ${state.token}`, Accept: "text/event-stream" };
         if (lastId) headers["Last-Event-ID"] = String(lastId);
         const resp = await fetch(`${state.url.replace(/\/$/, "")}/v1/runs/${encodeURIComponent(runId)}/events`, { headers, signal: ctrl.signal });
         if (!resp.ok || !resp.body) break;
@@ -1367,7 +1369,8 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
       const isOk = c.auth_type === "none" ? c.status === "ready" : isConnected;
       left.append(icon("plug", 14), el("b", "", c.name || c.id), el("span", "dot " + (isOk ? "ok" : "")));
       top.append(left, el("span", "art-sub", isOk ? (c.auth_type === "none" ? "Ready (No auth)" : "Connected") : (c.category || c.transport)));
-      const sub = el("div", "art-sub", `${c.transport} • ${c.auth_type} • ${c.tools} tools`);
+      const toolInfo = Number(c.tools) > 0 ? ` • ${c.tools} tools` : " • on-demand";
+      const sub = el("div", "art-sub", `${c.transport} • ${c.auth_type}${toolInfo}`);
       const errEl = el("div", "art-sub hidden", ""); errEl.style.color = "#fca5a5";
       const acts = el("div", "actions");
       if (c.auth_type === "oauth2" || c.auth_type === "oauth2_pkce") {
