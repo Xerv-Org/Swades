@@ -1,4 +1,5 @@
 import os
+import sys
 
 
 def default_presets(workspace_root="."):
@@ -45,13 +46,14 @@ def default_presets(workspace_root="."):
             },
         },
         "google_workspace": {
-            "name": "Google Workspace (All 12)",
+            "name": "Google Workspace (Calendar, Gmail, Drive)",
             "category": "google",
             "transport": "stdio",
-            "command": "uvx",
-            "args": ["workspace-mcp", "--tool-tier", "core"],
-            "auth_required": False,
+            "command": sys.executable,
+            "args": ["-m", "plugins.connectors.google_mcp", "--service", "all"],
+            "auth_required": True,
             "auth_type": "oauth2",
+            "token_env": "GOOGLE_ACCESS_TOKEN",
             "oauth": g_oauth,
             "env": {"GOOGLE_OAUTH_CLIENT_ID": g_cid, "GOOGLE_OAUTH_CLIENT_SECRET": g_sec},
         },
@@ -318,7 +320,19 @@ def default_presets(workspace_root="."):
         },
     }
 
-    for svc in ("gmail", "drive", "calendar", "docs", "sheets", "slides", "tasks", "forms", "chat", "people", "meet"):
+    for svc in ("gmail", "drive", "calendar"):
+        presets[f"google_{svc}"] = {
+            "name": f"Google {svc.title()}",
+            "category": "google",
+            "transport": "stdio",
+            "command": sys.executable,
+            "args": ["-m", "plugins.connectors.google_mcp", "--service", svc],
+            "auth_required": True,
+            "auth_type": "oauth2",
+            "token_env": "GOOGLE_ACCESS_TOKEN",
+            "oauth": g_oauth,
+        }
+    for svc in ("docs", "sheets", "slides", "tasks", "forms", "chat", "people", "meet"):
         presets[f"google_{svc}"] = {
             "name": f"Google {svc.title()} (Remote MCP)",
             "category": "google",
