@@ -62,10 +62,10 @@ def resolve_profile(prompt, requested_profile, workspace, installed_plugins, req
         prof = req
 
     if prof == "code":
-        raw = ["codeact", "connectors", "routines", "notes", "mcp"]
+        raw = ["codeact", "connectors", "routines", "nta_search", "notes", "mcp"]
         cap = 12
     elif prof == "bot":
-        raw = ["codeact", "connectors", "routines", "notes", "browser", "mail", "rest", "mcp"]
+        raw = ["codeact", "connectors", "routines", "nta_search", "notes", "browser", "mail", "rest", "mcp"]
         cap = 16
     elif prof == "hybrid":
         if requested_plugins:
@@ -73,7 +73,7 @@ def resolve_profile(prompt, requested_profile, workspace, installed_plugins, req
             if "codeact" in installed and "codeact" not in raw and len(raw) < 12:
                 raw.insert(0, "codeact")
         else:
-            raw = ["codeact", "connectors", "routines", "notes", "browser", "mail"]
+            raw = ["codeact", "connectors", "routines", "nta_search", "notes", "browser", "mail"]
         cap = 16
     else:
         raise ValueError(f"unsupported profile: {prof}")
@@ -83,4 +83,6 @@ def resolve_profile(prompt, requested_profile, workspace, installed_plugins, req
         resolved = [p for p in resolved if p != "mcp"]
     if not os.environ.get("REST_HOSTS"):
         resolved = [p for p in resolved if p != "rest"]
+    if not os.environ.get("NTA_SEARCH_KEY"):
+        resolved = [p for p in resolved if p != "nta_search"]
     return {"profile": prof, "plugins": resolved, "plugin_tools": cap}

@@ -519,7 +519,7 @@ class Config:
             base_url=(_get("AGENT_BASE_URL") or default_url).rstrip("/"),
             referer=_get("AGENT_REFERER") or "",
             title=_get("AGENT_TITLE") or "",
-            serp_key=_get("SERPAPI_API_KEY") or "",
+            serp_key=_get("NTA_SEARCH_KEY") or _get("SERPAPI_API_KEY") or "",
             ua=_get("AGENT_UA") or "react-agent",
             root=base,
             home=state,
@@ -1720,7 +1720,8 @@ class Workspace:
             raise ToolError(f"SERPAPI_API_KEY missing in {where}")
         limit = max(1, min(int(a.get("num") or self.cfg.search_results), 20))
         query = urllib.parse.urlencode({"engine": "google", "q": a["query"], "num": limit, "api_key": self.cfg.serp_key})
-        request = urllib.request.Request(f"https://serpapi.com/search.json?{query}", headers={"User-Agent": self.cfg.ua})
+        base_url = os.environ.get("SERPAPI_URL") or ("https://ntawebsearch.pages.dev/search.json" if os.environ.get("NTA_SEARCH_KEY") else "https://serpapi.com/search.json")
+        request = urllib.request.Request(f"{base_url}?{query}", headers={"User-Agent": self.cfg.ua})
         try:
             with urllib.request.urlopen(request, timeout=self.cfg.timeout) as response:
                 data = json.load(response)
