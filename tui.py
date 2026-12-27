@@ -486,7 +486,7 @@ def chat(m, cfg, meter, sessions, replace):
                     f"  /routine <run|pause|resume|delete> <id>{R}\n"
                     f"{B}{C}Cross-Device Handoff{R}\n"
                     f"{D}  /login [url] [tok] Pair PC with remote Swades server\n"
-                    f"  /handoff <push|status|pull|abort> Sync workspace with server{R}"
+                    f"  /handoff <push|list|status|pull [ws_id]|abort> Sync PC ↔ Phone{R}"
                 )
             elif cmd == "/setup":
                 cfg = run_setup_wizard(cfg, replace)
@@ -504,8 +504,10 @@ def chat(m, cfg, meter, sessions, replace):
                     import handoff_cli as hc
                     if act == "push":
                         hc.cmd_push(str(cfg.root), " ".join(parts[1:]))
+                    elif act == "list":
+                        hc.cmd_list()
                     elif act == "pull":
-                        hc.cmd_pull(str(cfg.root))
+                        hc.cmd_pull(str(cfg.root), workspace_id=parts[1] if len(parts) > 1 else None)
                     elif act == "abort":
                         hc.cmd_abort(str(cfg.root))
                     else:
@@ -639,5 +641,17 @@ def chat(m, cfg, meter, sessions, replace):
             m.say = orig_say
             host.close()
     finally:
+        try:
+            import handoff_cli as _hc
+            _rem = _hc.load_remote_config()
+            if _rem and _rem.get("token"):
+                if os.environ.get("SWADES_AUTO_HANDOFF") == "1":
+                    _hc.cmd_push(str(cfg.root))
+                elif sys.stdin.isatty() and (_hc.load_handoff_state(cfg.root) or state is not None):
+                    ans = input(f"\n{C}Push workspace to phone before exiting? [y/N]:{R} ").strip().lower()
+                    if ans in ("y", "yes"):
+                        _hc.cmd_push(str(cfg.root))
+        except Exception:
+            pass
         sys.stdout.write("\033[0m")
         sys.stdout.flush()

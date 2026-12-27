@@ -218,6 +218,61 @@ class HandoffAPI:
                 })
                 return True
 
+            if path == "/v1/handoffs/workspaces" and method == "GET":
+                caller = self.auth.authenticate_headers(handler.headers)
+                wss = self.workspaces.list_workspaces(caller["user_id"])
+                by_ws = {r["workspace_id"]: r for r in self.auth.list_handoffs(caller["user_id"])}
+                items = []
+                for w in wss:
+                    hr = by_ws.get(w["id"])
+                    items.append({
+                        "workspace_id": w["id"],
+                        "name": w.get("name", w["id"]),
+                        "handoff_id": hr["handoff_id"] if hr else "",
+                        "kind": "ephemeral" if hr else "phone_workspace",
+                        "updated_at": w.get("updated_at"),
+                    })
+                self._json(handler, 200, {"workspaces": items})
+                return True
+
+            if path == "/v1/handoffs/from-workspace" and method == "POST":
+                caller = self.auth.authenticate_headers(handler.headers)
+                d = self._read_json(handler)
+                wid = str(d.get("workspace_id") or "").strip()
+                if not wid:
+                    self._err(handler, 400, "missing_workspace_id", "workspace_id is required")
+                    return True
+                ws = self.workspaces.get_workspace(caller["user_id"], wid)
+                by_ws = {r["workspace_id"]: r for r in self.auth.list_handoffs(caller["user_id"])}
+                if wid in by_ws and self.sandbox.read_meta(by_ws[wid]["handoff_id"]):
+                    self._json(handler, 200, {"handoff_id": by_ws[wid]["handoff_id"], "workspace_id": wid})
+                    return True
+                hid = f"hf_{uuid.uuid4().hex[:12]}"
+                now = time.time()
+                meta = {
+                    "handoff_id": hid,
+                    "workspace_id": wid,
+                    "workspace_name": ws.get("name", wid),
+                    "owner_id": caller["user_id"],
+                    "device_name": "Phone",
+                    "repo_mode": "git" if ws.get("has_git") else "plain",
+                    "git": None,
+                    "workspace_root": ws["root"],
+                    "workspace_state_dir": ws["home"],
+                    "base_snapshot_hashes": {},
+                    "skipped_files": [],
+                    "status": "active",
+                    "size_bytes": _dir_size_bytes(ws["root"]),
+                    "created_at": now,
+                    "updated_at": now,
+                    "expires_at": now + self.sandbox.ttl_seconds(),
+                    "last_bundle_sha256": "",
+                }
+                self.sandbox.write_meta(hid, meta)
+                self.auth.register_handoff(hid, caller["user_id"], wid, "Phone", status="active")
+                self._json(handler, 201, {"handoff_id": hid, "workspace_id": wid})
+                return True
+
             if path == "/v1/handoffs" and method == "GET":
                 caller = self.auth.authenticate_headers(handler.headers)
                 rows = self.auth.list_handoffs(caller["user_id"])
@@ -290,20 +345,22 @@ class HandoffAPI:
                     ws = {}
 
                 if method == "GET" and act == "status":
+                    r_dir = meta.get("workspace_root") or self.sandbox.repo_dir(hid)
+                    s_dir = meta.get("workspace_state_dir") or self.sandbox.state_dir(hid)
                     _, added, modified, deleted = compute_server_delta(
-                        self.sandbox.repo_dir(hid),
+                        r_dir,
                         meta.get("base_snapshot_hashes") or {},
                     )
                     with tempfile.NamedTemporaryFile(suffix=".tar.gz", delete=False) as tf:
                         tmp_tar = tf.name
                     try:
                         _, _, diff_preview = pack_delta_bundle(
-                            self.sandbox.repo_dir(hid),
+                            r_dir,
                             meta.get("base_snapshot_hashes") or {},
                             tmp_tar,
                             workspace_id=ws_id,
                             workspace_name=meta.get("workspace_name", ""),
-                            state_dir=self.sandbox.state_dir(hid),
+                            state_dir=s_dir,
                         )
                     finally:
                         if os.path.exists(tmp_tar):
@@ -317,7 +374,7 @@ class HandoffAPI:
                         "deleted": deleted,
                         "diff_preview": diff_preview[:24000],
                         "active_runs": 1 if ws.get("active_run_id") else 0,
-                        "size_bytes": _dir_size_bytes(self.sandbox.handoff_dir(hid)),
+                        "size_bytes": _dir_size_bytes(r_dir),
                     })
                     return True
 
@@ -327,16 +384,18 @@ class HandoffAPI:
                         self._err(handler, 409, "workspace_busy", "agent run is currently active in this workspace")
                         return True
                     include_state = (qs.get("include_state") or ["1"])[0] != "0"
+                    r_dir = meta.get("workspace_root") or self.sandbox.repo_dir(hid)
+                    s_dir = meta.get("workspace_state_dir") or self.sandbox.state_dir(hid)
                     with tempfile.NamedTemporaryFile(suffix=".tar.gz", delete=False) as tf:
                         tmp_tar = tf.name
                     try:
                         _, bundle_sha, _ = pack_delta_bundle(
-                            self.sandbox.repo_dir(hid),
+                            r_dir,
                             meta.get("base_snapshot_hashes") or {},
                             tmp_tar,
                             workspace_id=ws_id,
                             workspace_name=meta.get("workspace_name", ""),
-                            state_dir=self.sandbox.state_dir(hid) if include_state else None,
+                            state_dir=s_dir if include_state else None,
                         )
                         raw_bytes = Path(tmp_tar).read_bytes()
                     finally:

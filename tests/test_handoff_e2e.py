@@ -415,5 +415,37 @@ class TestHandoffE2E(unittest.TestCase):
                 os.environ["SWADES_REMOTE_CONFIG"] = old_rc
 
 
+    def test_16_phone_born_workspace_list_pull_and_wipe(self):
+        tok = self._pair_user("phone_user")
+        ws = self.api.workspaces.create_workspace("phone_user", name="Phone App")
+        (Path(ws["root"]) / "app.py").write_text("print('born on phone')\n", encoding="utf-8")
+
+        lst_code, _, lst_raw = _req(f"{self.url}/v1/handoffs/workspaces", "GET", token=tok)
+        self.assertEqual(lst_code, 200)
+        wss = json.loads(lst_raw)["workspaces"]
+        self.assertEqual(len(wss), 1)
+        self.assertEqual(wss[0]["workspace_id"], ws["id"])
+        self.assertEqual(wss[0]["kind"], "phone_workspace")
+
+        pc_dir = self.base / "pc_fresh_from_phone"
+        pc_dir.mkdir()
+        old_rc = os.environ.get("SWADES_REMOTE_CONFIG")
+        rc_path = self.base / "remote.json"
+        rc_path.write_text(json.dumps({"server_url": self.url, "token": tok, "username": "phone_user", "device_name": "PC"}), encoding="utf-8")
+        os.environ["SWADES_REMOTE_CONFIG"] = str(rc_path)
+        try:
+            res = handoff_cli.cmd_pull(str(pc_dir), workspace_id=ws["id"])
+            self.assertIn("app.py", res["applied"])
+            self.assertEqual((pc_dir / "app.py").read_text(), "print('born on phone')\n")
+            # Auto-wiped from server
+            _, _, lst2 = _req(f"{self.url}/v1/handoffs/workspaces", "GET", token=tok)
+            self.assertEqual(json.loads(lst2)["workspaces"], [])
+        finally:
+            if old_rc is None:
+                os.environ.pop("SWADES_REMOTE_CONFIG", None)
+            else:
+                os.environ["SWADES_REMOTE_CONFIG"] = old_rc
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -232,14 +232,32 @@ def cmd_status(directory="."):
     return res
 
 
-def cmd_pull(directory=".", strategy="safe", keep_remote=False, ack_wipe_on_conflict=False):
+def cmd_list():
+    rem = _require_remote()
+    base = rem["server_url"].rstrip("/")
+    _, res = _http_json(f"{base}/v1/handoffs/workspaces", token=rem["token"])
+    wss = res.get("workspaces") or []
+    if not wss:
+        print("No workspaces on remote server.")
+        return []
+    for w in wss:
+        tag = "handoff" if w.get("handoff_id") else "phone"
+        print(f"  {w['workspace_id']}  [{tag}]  {w.get('name', w['workspace_id'])}")
+    return wss
+
+
+def cmd_pull(directory=".", strategy="safe", keep_remote=False, ack_wipe_on_conflict=False, workspace_id=None):
     rem = _require_remote()
     root = Path(directory).resolve()
-    st = load_handoff_state(root)
-    if not st or not st.get("handoff_id"):
-        raise RuntimeError("No active handoff bound to this directory.")
-    hid = st["handoff_id"]
     base = rem["server_url"].rstrip("/")
+    if workspace_id:
+        _, prom = _http_json(f"{base}/v1/handoffs/from-workspace", method="POST", token=rem["token"], body={"workspace_id": str(workspace_id).strip()})
+        hid = prom["handoff_id"]
+    else:
+        st = load_handoff_state(root)
+        if not st or not st.get("handoff_id"):
+            raise RuntimeError("No active handoff bound to this directory. Run `handoff list` and `handoff pull --workspace <id>` to pull a phone workspace.")
+        hid = st["handoff_id"]
 
     req = urllib.request.Request(
         f"{base}/v1/handoffs/{urllib.parse.quote(hid)}/pull?include_state=1",
@@ -345,8 +363,11 @@ def main(argv=None):
     p_st = hf_sub.add_parser("status")
     p_st.add_argument("--dir", default=".")
 
+    hf_sub.add_parser("list")
+
     p_pull = hf_sub.add_parser("pull")
     p_pull.add_argument("--dir", default=".")
+    p_pull.add_argument("--workspace", default="")
     p_pull.add_argument("--strategy", default="safe", choices=("safe", "branch", "force"))
     p_pull.add_argument("--keep-remote", action="store_true")
     p_pull.add_argument("--ack-wipe-on-conflict", action="store_true")
@@ -367,8 +388,11 @@ def main(argv=None):
         if ns.action == "status":
             cmd_status(ns.dir)
             return 0
+        if ns.action == "list":
+            cmd_list()
+            return 0
         if ns.action == "pull":
-            cmd_pull(ns.dir, strategy=ns.strategy, keep_remote=ns.keep_remote, ack_wipe_on_conflict=ns.ack_wipe_on_conflict)
+            cmd_pull(ns.dir, strategy=ns.strategy, keep_remote=ns.keep_remote, ack_wipe_on_conflict=ns.ack_wipe_on_conflict, workspace_id=ns.workspace or None)
             return 0
         if ns.action == "attach":
             return cmd_attach(ns.dir)
