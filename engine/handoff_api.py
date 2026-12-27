@@ -185,6 +185,29 @@ class HandoffAPI:
                         handoff_id=hid,
                     )
 
+                # Import PC TUI session history into RunManager so Web UI & continue_session show it immediately
+                sess_dir = Path(state_dir) / "sessions"
+                if sess_dir.is_dir() and not self.runner.list_runs(caller["user_id"], ws_id, limit=1):
+                    for sf in sorted(sess_dir.glob("*.json")):
+                        if sf.name.endswith(".transcript.json"):
+                            continue
+                        try:
+                            sdata = json.loads(sf.read_text(encoding="utf-8"))
+                            if isinstance(sdata, dict) and sdata.get("task"):
+                                rid = f"hf_{uuid.uuid4().hex[:10]}"
+                                run_rec = {
+                                    "id": rid, "run_id": rid, "owner_id": caller["user_id"],
+                                    "workspace_id": ws_id, "prompt": str(sdata.get("task", "")),
+                                    "mode": "auto", "requested_profile": "auto", "resolved_profile": "code",
+                                    "status": "done", "session_id": str(sdata.get("id", "")),
+                                    "result": str(sdata.get("carry") or sdata.get("last") or "Imported from PC TUI session."),
+                                    "source": "handoff", "created_at": now, "finished_at": now,
+                                    "events_path": str(self.runner._events_path(state_dir, rid)),
+                                }
+                                self.runner._save_run(run_rec)
+                        except Exception:
+                            pass
+
                 now = time.time()
                 exp = now + self.sandbox.ttl_seconds()
                 meta = {

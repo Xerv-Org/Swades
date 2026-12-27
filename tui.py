@@ -503,7 +503,7 @@ def chat(m, cfg, meter, sessions, replace):
                 try:
                     import handoff_cli as hc
                     if act == "push":
-                        hc.cmd_push(str(cfg.root), " ".join(parts[1:]))
+                        hc.cmd_push(str(cfg.root), " ".join(parts[1:]), state_dir=str(cfg.home))
                     elif act == "list":
                         hc.cmd_list()
                     elif act == "pull":

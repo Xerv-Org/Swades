@@ -2015,11 +2015,11 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
       const wsId = state.curWs.id;
       let sawNewRoutine = false;
       for (const r of res.runs || []) {
-        if (r.source !== "routine" || r.suppressed) continue;
+        if (r.suppressed) continue;
         const prevSt = state.renderedRunStatus[r.id];
         if (!document.getElementById(`turn-${r.id}`) || (prevSt && prevSt !== r.status)) {
           renderRunTurn(r);
-          sawNewRoutine = true;
+          if (r.source === "routine") sawNewRoutine = true;
           if (r.status === "running" && !state.activeRunId) attachRun(r.id);
         }
       }

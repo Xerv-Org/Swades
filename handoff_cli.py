@@ -185,14 +185,15 @@ def cmd_login(server_url=None, token=None):
     raise RuntimeError("Device login timed out")
 
 
-def cmd_push(directory=".", name=""):
+def cmd_push(directory=".", name="", state_dir=None):
     rem = _require_remote()
     root = Path(directory).resolve()
     existing = load_handoff_state(root)
+    eff_state = state_dir or os.environ.get("AGENT_HOME") or str(Path.home() / ".react-agent")
     with tempfile.NamedTemporaryFile(suffix=".tar.gz", delete=False) as tf:
         tmp_tar = tf.name
     try:
-        manifest, tar_sha = pack_workspace(root, tmp_tar, workspace_name=name or root.name)
+        manifest, tar_sha = pack_workspace(root, tmp_tar, workspace_name=name or root.name, state_dir=eff_state if os.path.isdir(eff_state) else None)
         raw = Path(tmp_tar).read_bytes()
     finally:
         if os.path.exists(tmp_tar):
