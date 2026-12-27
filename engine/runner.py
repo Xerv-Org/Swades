@@ -823,6 +823,17 @@ class RunManager:
             return meta
         return {"agent_id": aid, "status": "stopped"}
 
+    def get_plan(self, owner_id, workspace_id):
+        from engine.plan_state import PlanStore
+        ws = self.workspaces.get_workspace(owner_id, workspace_id)
+        return PlanStore(Path(ws["home"]) / "plan.json").get_plan()
+
+    def clear_plan(self, owner_id, workspace_id):
+        from engine.plan_state import PlanStore
+        ws = self.workspaces.get_workspace(owner_id, workspace_id)
+        PlanStore(Path(ws["home"]) / "plan.json").clear_plan()
+        return {"ok": True, "plan": None}
+
     def recover_on_startup(self):
         cleared = self.workspaces.clear_stale_locks()
         recovered = []

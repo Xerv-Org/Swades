@@ -143,15 +143,23 @@ class EngineAPI:
             if m_ws:
                 wid = urllib.parse.unquote(m_ws.group(1))
                 if method == "GET":
-                    self._json(handler, 200, self.workspaces.get_workspace(owner_id, wid))
+                    ws = self.workspaces.get_workspace(owner_id, wid)
+                    ws["plan"] = self.runner.get_plan(owner_id, wid)
+                    self._json(handler, 200, ws)
                     return True
                 if method == "DELETE":
                     self._json(handler, 200, self.workspaces.delete_workspace(owner_id, wid))
                     return True
 
-            m_act = re.fullmatch(r"/v1/workspaces/([^/]+)/(status|audit|checkpoints|undo|diff|git/sync|kill|resume|runs|artifacts(?:/(?:raw|archive))?)", path)
+            m_act = re.fullmatch(r"/v1/workspaces/([^/]+)/(plan|status|audit|checkpoints|undo|diff|git/sync|kill|resume|runs|artifacts(?:/(?:raw|archive))?)", path)
             if m_act:
                 wid, act = urllib.parse.unquote(m_act.group(1)), m_act.group(2)
+                if method == "GET" and act == "plan":
+                    self._json(handler, 200, {"plan": self.runner.get_plan(owner_id, wid)})
+                    return True
+                if method == "DELETE" and act == "plan":
+                    self._json(handler, 200, self.runner.clear_plan(owner_id, wid))
+                    return True
                 if method == "GET" and act == "artifacts":
                     self._json(handler, 200, {"artifacts": self.runner.list_artifacts(owner_id, wid)})
                     return True

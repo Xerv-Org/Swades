@@ -2259,7 +2259,7 @@ class AgentHub:
 
 
 class ReAct:
-    def __init__(self, cfg, llm, kit, host=None, depth=0, meter=None, sessions=None, hub=None, agent_id="root", agent_meta=None):
+    def __init__(self, cfg, llm, kit, host=None, depth=0, meter=None, sessions=None, hub=None, agent_id="root", agent_meta=None, plan_store=None):
         self.cfg = cfg
         self.llm = llm
         self.kit = kit
@@ -2314,6 +2314,32 @@ class ReAct:
                 {"agent_id": need(), "message": need(), "mode": opt()},
                 self._message_agent,
             )
+        self.plan_store = plan_store
+        if self.plan_store is None and depth == 0:
+            try:
+                from engine.plan_state import PlanStore
+                self.plan_store = PlanStore(
+                    cfg.home / "plan.json",
+                    on_change=lambda p, ct: self.hub.emit("plan_updated", {"plan": p, "change_type": ct}) if self.hub else None,
+                )
+            except Exception:
+                self.plan_store = None
+        if self.plan_store is not None and depth == 0:
+            self.tools["plan_task"] = Tool(
+                "plan_task",
+                "Manage a live structured task plan checklist for multi-step (3+) work. Actions: create, update, revise, clear. Skip for trivial 1-step queries.",
+                {
+                    "action": need(),
+                    "steps": opt("array"),
+                    "title": opt(),
+                    "start_first": opt("boolean"),
+                    "step_id": opt(),
+                    "status": opt(),
+                    "detail": opt(),
+                    "subagent_id": opt(),
+                },
+                self._plan_task,
+            )
         self.schemas = [t.schema() for t in self.tools.values()]
         base_p = "Autonomous agent. Use tools to complete and verify TASK cleanly. Fix any failing command before replying." if self.fast else CORE
         if depth > 0 and self.agent_meta:
@@ -2332,11 +2358,44 @@ class ReAct:
                 "parallel custom spawn(...) calls (inventing name, role, mission, read_only/tools), explore unknown issues "
                 "with a diagnostic subagent first, and use message_agent(...) to steer active subagents mid-flight."
             )
+        if depth == 0 and "plan_task" in self.tools:
+            base_p += (
+                "\nTask Planning: For simple 1-step questions/edits, do NOT create a plan. For multi-step (3+ stages), "
+                "multi-file, or explicitly planned work: call plan_task(action='create', steps=[...], start_first=true) "
+                "upfront with short scannable titles (<=60 chars), transition each step (in_progress -> completed/failed) "
+                "as you work (passing subagent_id when delegating), and verify every step is marked before finishing."
+            )
         ctx = next(((cfg.root / f).read_text("utf-8", "replace")[:4000] for f in ("SWADES.md", "AGENTS.md", "CLAUDE.md") if (cfg.root / f).is_file()), "")
         self.system = [{"type": "text", "text": base_p + "\n" + kit.prompt + (f"\n\n[PROJECT CONTEXT]\n{ctx}" if ctx else "")}]
 
     def _say(self, text):
         say("\n".join(self.pad + line for line in text.split("\n")))
+
+    def _plan_task(self, a):
+        if not self.plan_store:
+            return "plan store unavailable"
+        from engine.plan_state import format_plan_summary
+        act = str(a.get("action") or "").strip().lower()
+        if act == "create":
+            raw = a.get("steps") or []
+            steps = [s for s in ([raw] if isinstance(raw, str) else raw) if s]
+            p = self.plan_store.set_plan(steps, title=a.get("title"), start_first=bool(a.get("start_first", True)))
+            return format_plan_summary(p)
+        if act == "update":
+            sid = a.get("step_id")
+            if sid is None:
+                raise ToolError("step_id required for update")
+            p = self.plan_store.update_step(sid, a.get("status") or "in_progress", detail=a.get("detail"), subagent_id=a.get("subagent_id"), title=a.get("title"))
+            return format_plan_summary(p)
+        if act == "revise":
+            raw = a.get("steps") or []
+            steps = [s for s in ([raw] if isinstance(raw, str) else raw) if s]
+            p = self.plan_store.revise_plan(steps, title=a.get("title"))
+            return format_plan_summary(p)
+        if act == "clear":
+            self.plan_store.clear_plan()
+            return "Plan cleared."
+        raise ToolError(f"unknown plan_task action: {act}")
 
     def _plan(self, a):
         raw = a.get("steps") or []

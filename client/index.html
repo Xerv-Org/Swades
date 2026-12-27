@@ -104,6 +104,26 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
 .ag-pill:hover{color:var(--text-primary);border-color:var(--border-focus)}
 .steer-pill{height:28px;min-height:28px;padding:0 10px;border-radius:999px;font-size:11.5px;border:1px solid var(--border-hairline);background:var(--bg-canvas);color:var(--text-secondary)}
 .steer-pill.on{border-color:rgba(212,132,84,.5);color:var(--accent-copper);background:rgba(212,132,84,.12)}
+.plan-dock{max-width:760px;width:calc(100% - 32px);margin:0 auto 4px;background:#0e0e10;border:1px solid rgba(255,255,255,.09);border-radius:12px;padding:12px 16px;display:flex;flex-direction:column;gap:10px}
+.plan-dock.collapsed{padding:8px 14px;gap:0;border-radius:999px;width:fit-content;max-width:calc(100% - 32px)}
+.plan-top{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:12px;color:rgba(255,255,255,.55)}
+.plan-rows{display:flex;flex-direction:column;gap:10px;max-height:260px;overflow-y:auto}
+.plan-row{display:flex;align-items:flex-start;gap:10px;font-size:14px;line-height:1.4}
+.plan-ico{width:16px;height:16px;flex-shrink:0;margin-top:2px;display:inline-flex;align-items:center;justify-content:center}
+.plan-grid4{display:grid;grid-template-columns:repeat(2,5px);gap:2px;width:12px;height:12px}
+.plan-grid4 i{display:block;width:5px;height:5px;border-radius:1.5px;background:#f4f4f6;animation:planDotPulse 1.2s ease-in-out infinite}
+.plan-grid4 i:nth-child(2){animation-delay:.18s}
+.plan-grid4 i:nth-child(3){animation-delay:.54s}
+.plan-grid4 i:nth-child(4){animation-delay:.36s}
+@keyframes planDotPulse{0%,100%{opacity:.28;transform:scale(.82)}50%{opacity:1;transform:scale(1)}}
+.plan-txt{flex:1;min-width:0;word-break:break-word}
+.plan-txt.completed{color:rgba(255,255,255,.42)}
+.plan-txt.in_progress{color:#f4f4f6;font-weight:500}
+.plan-txt.pending{color:#e4e4e7}
+.plan-txt.failed{color:#fca5a5}
+.plan-txt.skipped{color:rgba(255,255,255,.38)}
+.plan-det{font-size:12px;color:rgba(255,255,255,.48);margin-top:2px}
+.plan-sub{font-size:11px;padding:2px 8px;min-height:22px;border-radius:999px;border:1px solid rgba(255,255,255,.12);background:transparent;color:var(--accent-copper);flex-shrink:0}
 .canvas{max-width:740px;width:100%;margin:0 auto;display:flex;flex-direction:column;gap:20px;flex:1}
 .empty{margin:auto;text-align:center;display:flex;flex-direction:column;align-items:center;gap:18px;padding:24px;max-width:520px}
 .hero-halo{position:relative;display:flex;align-items:center;justify-content:center;width:108px;height:108px;background:radial-gradient(circle,rgba(212,132,84,.16),transparent 70%)}
@@ -217,6 +237,7 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
       <div class="canvas" id="hitlFeed" style="flex:0;padding-top:4px"></div>
     </section>
 
+    <div id="planDock" class="plan-dock hidden"></div>
     <footer class="comp-wrap">
       <div class="deck">
         <textarea id="promptInput" rows="1" placeholder="Ask Swades anything…"></textarea>
@@ -376,6 +397,8 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
     steerMode: "steer",
     collapsedWs: {},
     handoffsByWs: {},
+    planByWs: {},
+    planCollapsed: false,
   };
 
   function el(tag, cls, text) {
@@ -879,6 +902,116 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
     feed.appendChild(box);
   }
 
+  function _planSvg(kind) {
+    const ns = "http://www.w3.org/2000/svg";
+    const s = document.createElementNS(ns, "svg");
+    s.setAttribute("viewBox", "0 0 16 16");
+    s.setAttribute("width", "16");
+    s.setAttribute("height", "16");
+    s.setAttribute("fill", "none");
+    const c = document.createElementNS(ns, "circle");
+    c.setAttribute("cx", "8"); c.setAttribute("cy", "8"); c.setAttribute("r", "6.5");
+    c.setAttribute("stroke-width", "1.4");
+    if (kind === "completed") {
+      c.setAttribute("stroke", "rgba(255,255,255,0.38)");
+      const p = document.createElementNS(ns, "path");
+      p.setAttribute("d", "M5.2 8.2l1.8 1.8 3.8-4");
+      p.setAttribute("stroke", "rgba(255,255,255,0.55)");
+      p.setAttribute("stroke-width", "1.5");
+      p.setAttribute("stroke-linecap", "round");
+      p.setAttribute("stroke-linejoin", "round");
+      s.append(c, p);
+    } else if (kind === "failed") {
+      c.setAttribute("stroke", "#f87171");
+      const p = document.createElementNS(ns, "path");
+      p.setAttribute("d", "M5.7 5.7l4.6 4.6M10.3 5.7l-4.6 4.6");
+      p.setAttribute("stroke", "#f87171");
+      p.setAttribute("stroke-width", "1.5");
+      p.setAttribute("stroke-linecap", "round");
+      s.append(c, p);
+    } else if (kind === "skipped") {
+      c.setAttribute("stroke", "rgba(255,255,255,0.28)");
+      c.setAttribute("stroke-dasharray", "2.5 2.5");
+      s.appendChild(c);
+    } else {
+      c.setAttribute("stroke", "rgba(255,255,255,0.35)");
+      s.appendChild(c);
+    }
+    return s;
+  }
+
+  function renderPlanDock() {
+    const dock = $("planDock");
+    if (!dock) return;
+    const wsId = state.curWs && state.curWs.id;
+    const plan = wsId ? state.planByWs[wsId] : null;
+    if (!plan || !plan.steps || !plan.steps.length) {
+      dock.classList.add("hidden");
+      dock.textContent = "";
+      return;
+    }
+    dock.classList.remove("hidden");
+    dock.classList.toggle("collapsed", !!state.planCollapsed);
+    dock.textContent = "";
+    const steps = plan.steps;
+    const done = steps.filter((s) => s.status === "completed" || s.status === "skipped").length;
+    const active = steps.find((s) => s.status === "in_progress");
+
+    if (state.planCollapsed) {
+      const btn = el("button", "ghost sm"); btn.type = "button"; btn.style.padding = "0"; btn.style.minHeight = "20px";
+      const ico = el("span", "plan-ico");
+      if (active) { const g = el("span", "plan-grid4"); for (let i = 0; i < 4; i++) g.appendChild(el("i")); ico.appendChild(g); }
+      else ico.appendChild(_planSvg(done === steps.length ? "completed" : "pending"));
+      const lbl = active ? `${active.title} · ${done}/${steps.length}` : `${done}/${steps.length} completed`;
+      btn.append(ico, el("span", "", lbl), el("span", "", "▾"));
+      btn.onclick = () => { state.planCollapsed = false; renderPlanDock(); };
+      dock.appendChild(btn);
+      return;
+    }
+
+    const top = el("div", "plan-top");
+    const ttl = el("span", "", plan.title ? `${plan.title} · ${done}/${steps.length}` : (done === steps.length ? `✓ ${done}/${steps.length} completed` : `${done}/${steps.length}`));
+    const ctrls = el("div", "row");
+    const colBtn = el("button", "ghost sm", "▴"); colBtn.type = "button"; colBtn.title = "Collapse plan"; colBtn.style.minHeight = "22px"; colBtn.style.padding = "0 6px";
+    colBtn.onclick = () => { state.planCollapsed = true; renderPlanDock(); };
+    ctrls.appendChild(colBtn);
+    if (done === steps.length) {
+      const dis = el("button", "ghost sm", "×"); dis.type = "button"; dis.title = "Dismiss plan"; dis.style.minHeight = "22px"; dis.style.padding = "0 6px";
+      dis.onclick = async () => {
+        await api(`/v1/workspaces/${encodeURIComponent(wsId)}/plan`, { method: "DELETE" });
+        delete state.planByWs[wsId];
+        renderPlanDock();
+      };
+      ctrls.appendChild(dis);
+    }
+    top.append(ttl, ctrls);
+    dock.appendChild(top);
+
+    const rows = el("div", "plan-rows");
+    for (const s of steps) {
+      const row = el("div", "plan-row");
+      const ico = el("span", "plan-ico");
+      if (s.status === "in_progress") {
+        const g = el("span", "plan-grid4");
+        for (let i = 0; i < 4; i++) g.appendChild(el("i"));
+        ico.appendChild(g);
+      } else {
+        ico.appendChild(_planSvg(s.status));
+      }
+      const txtWrap = el("div", `plan-txt ${s.status || "pending"}`);
+      txtWrap.appendChild(el("div", "", s.title));
+      if (s.detail) txtWrap.appendChild(el("div", "plan-det", s.detail));
+      row.append(ico, txtWrap);
+      if (s.subagent_id) {
+        const sb = el("button", "plan-sub", s.subagent_id); sb.type = "button";
+        sb.onclick = () => selectAgent(wsId, s.subagent_id);
+        row.appendChild(sb);
+      }
+      rows.appendChild(row);
+    }
+    dock.appendChild(rows);
+  }
+
   async function selectWorkspace(id) {
     $("sidebar").classList.remove("mob-open");
     if (state.sseAbort) { state.sseAbort.abort(); state.sseAbort = null; }
@@ -887,6 +1020,8 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
     delete state.unreadWs[id];
     const ws = await api(`/v1/workspaces/${encodeURIComponent(id)}`);
     state.curWs = ws;
+    if (ws.plan !== undefined) state.planByWs[id] = ws.plan;
+    renderPlanDock();
     $("wsTitle").textContent = ws.name || ws.id;
     $("diffBtn").classList.toggle("hidden", !ws.has_git);
     $("handoffBtn").classList.toggle("hidden", !state.handoffsByWs[id]);
@@ -1188,6 +1323,9 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
               runState.logs.push(parsed.line);
               if (!state.curAgentId) renderRunTurn(runState);
               if (parsed.line.includes("approval_required")) pollApprovals();
+            } else if (evType === "plan_updated") {
+              const wId = parsed.workspace_id || (state.curWs && state.curWs.id) || "";
+              if (wId) { state.planByWs[wId] = parsed.plan || null; if (state.curWs && state.curWs.id === wId) renderPlanDock(); }
             } else if (evType === "agent_spawned" || evType === "agent_status" || evType === "agent_chunk" || evType === "agent_message" || evType === "agent_done") {
               handleAgentSse(runState.workspace_id || (state.curWs && state.curWs.id) || "", evType, parsed, runState);
             } else if (evType === "done" || evType === "error" || evType === "cancelled") {

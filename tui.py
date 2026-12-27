@@ -16,7 +16,47 @@ ENV_PROVIDERS = [
     ("ANTHROPIC_API_KEY", "anthropic", "https://api.anthropic.com/v1"),
 ]
 
-ESSENTIAL_CMDS = ["/setup", "/model", "/login", "/handoff", "/browser", "/help", "/exit"]
+ESSENTIAL_CMDS = ["/setup", "/plan", "/model", "/login", "/handoff", "/browser", "/help", "/exit"]
+
+
+def render_plan_box(plan, term_width=None, frame_idx=0):
+    if not plan or not plan.get("steps"):
+        return ""
+    w = max(38, min((term_width or _w()) - 2, 88))
+    utf8 = "utf" in (getattr(sys.stdout, "encoding", "") or "utf-8").lower()
+    tl, tr, bl, br, hz, vt = ("╭", "╮", "╰", "╯", "─", "│") if utf8 else ("+", "+", "+", "+", "-", "|")
+    quad = ("▘", "▝", "▗", "▖") if utf8 else ("|", "/", "-", "\\")
+    steps = plan["steps"]
+    done = sum(1 for s in steps if s["status"] in ("completed", "skipped"))
+    hdr = f" {plan.get('title') or 'Plan'} ({done}/{len(steps)}) "
+    inner = w - 2
+    top = f"{tl}{hz}{hdr[:inner - 2]}{hz * max(1, inner - 1 - len(hdr[:inner - 2]))}{tr}"
+    bot = f"{bl}{hz * inner}{br}"
+    lines = [top]
+    for s in steps:
+        st = s.get("status", "pending")
+        if st == "completed":
+            ico, col = ("✓" if utf8 else "v"), "\033[2;37m"
+        elif st == "in_progress":
+            ico, col = quad[frame_idx % len(quad)], "\033[1;97m"
+        elif st == "failed":
+            ico, col = ("✗" if utf8 else "x"), "\033[38;2;248;113;113m"
+        elif st == "skipped":
+            ico, col = ("–" if utf8 else "-"), "\033[2;37m"
+        else:
+            ico, col = ("○" if utf8 else "o"), "\033[0;37m"
+        wrapped = textwrap.wrap(s.get("title", ""), width=max(16, inner - 4), break_long_words=False, break_on_hyphens=False) or [""]
+        for wi, wln in enumerate(wrapped):
+            prefix = f"{ico} " if wi == 0 else "  "
+            pad = " " * max(0, inner - 2 - len(prefix) - len(wln))
+            lines.append(f"{vt} {col}{prefix}{wln}{pad}\033[0m {vt}")
+        if s.get("detail") and st == "failed":
+            dwrap = textwrap.wrap(str(s["detail"]), width=max(16, inner - 4), break_long_words=False, break_on_hyphens=False)
+            for dln in dwrap[:2]:
+                pad = " " * max(0, inner - 4 - len(dln))
+                lines.append(f"{vt}   \033[2;37m{dln}{pad}\033[0m {vt}")
+    lines.append(bot)
+    return "\n".join(lines)
 
 
 def format_command_bar(width=None):
@@ -471,7 +511,8 @@ def chat(m, cfg, meter, sessions, replace):
                     f"  /clear            Reset conversation session\n"
                     f"  /exit             Quit Swades{R}\n"
                     f"{B}{C}Agent & Models{R}\n"
-                    f"{D}  /provider <name>  groq, openai, openrouter, gemini, ollama\n"
+                    f"{D}  /plan [goal|clear] View, clear, or start a live task plan\n"
+                    f"  /provider <name>  groq, openai, openrouter, gemini, ollama\n"
                     f"  /models           List & pick available models\n"
                     f"  /model <#|name>   Select model by number or name\n"
                     f"  /key <api_key>    Validate & save API key\n"
@@ -490,6 +531,21 @@ def chat(m, cfg, meter, sessions, replace):
                 )
             elif cmd == "/setup":
                 cfg = run_setup_wizard(cfg, replace)
+            elif cmd == "/plan":
+                from engine.plan_state import PlanStore
+                ps = PlanStore(cfg.home / "plan.json")
+                if arg.lower() == "clear":
+                    ps.clear_plan()
+                    print(f"{G}✓ Plan cleared{R}")
+                    continue
+                if not arg:
+                    cur_p = ps.get_plan()
+                    if not cur_p:
+                        print(f"{D}  No active plan. Run `/plan <goal>` to create one.{R}")
+                    else:
+                        print(render_plan_box(cur_p))
+                    continue
+                task = f"Create a structured upfront plan using plan_task(action='create', steps=[...], start_first=true) and execute step-by-step: {arg}"
             elif cmd == "/login":
                 parts = arg.split()
                 try:
@@ -624,7 +680,23 @@ def chat(m, cfg, meter, sessions, replace):
         sp.start()
         host = m.Host(cfg).load()
         try:
-            agent = m.ReAct(cfg, m.LLM(cfg, meter), host.build(), host, meter=meter, sessions=sessions)
+            from engine.plan_state import PlanStore
+            def _on_plan(p, ct):
+                sp.clear()
+                if not p:
+                    return
+                if ct == "create":
+                    print("\n" + render_plan_box(p), flush=True)
+                else:
+                    steps = p.get("steps") or []
+                    done = sum(1 for s in steps if s["status"] in ("completed", "skipped"))
+                    act = next((s for s in steps if s["status"] == "in_progress"), None)
+                    if act:
+                        print(f"  \033[1;97m▖ [{done}/{len(steps)}] {act['title']}\033[0m", flush=True)
+                    elif p.get("status") == "completed":
+                        print("\n" + render_plan_box(p), flush=True)
+            ps = PlanStore(cfg.home / "plan.json", on_change=_on_plan)
+            agent = m.ReAct(cfg, m.LLM(cfg, meter), host.build(), host, meter=meter, sessions=sessions, plan_store=ps)
             ans = agent.run(task, state)
             sp.stop()
             print(_fmt_answer(ans))
