@@ -69,7 +69,7 @@ def save_handoff_state(directory, data):
 
 
 def _http_json(url, method="GET", token="", body=None, headers=None, timeout=20):
-    hdrs = {"Accept": "application/json", **(headers or {})}
+    hdrs = {"Accept": "application/json", "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) SwadesCLI/1.0", **(headers or {})}
     if token:
         hdrs["Authorization"] = f"Bearer {token}"
     raw = None
@@ -128,13 +128,14 @@ def cmd_login(server_url=None, token=None):
         return 0
 
     _, start = _http_json(f"{base}/v1/auth/device/start", method="POST", body={"device_name": dev})
+    verify_url = f"{base}/?device_code={urllib.parse.quote(start['user_code'])}"
     print("+----------------------------------------------------+")
     print("| Swades Device Pairing                              |")
-    print(f"| URL:  {start['verification_url']:<45}|")
+    print(f"| URL:  {verify_url:<45}|")
     print(f"| Code: {start['user_code']:<45}|")
     print("+----------------------------------------------------+")
     try:
-        webbrowser.open(start["verification_url"])
+        webbrowser.open(verify_url)
     except Exception:
         pass
     interval = max(1, int(start.get("interval") or 3))
@@ -178,6 +179,7 @@ def cmd_push(directory=".", name=""):
 
     hdrs = {
         "Content-Type": "application/gzip",
+        "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) SwadesCLI/1.0",
         "Authorization": f"Bearer {rem['token']}",
         "X-Swades-Manifest-SHA256": tar_sha,
         "X-Swades-Device": rem.get("device_name") or socket.gethostname(),
@@ -227,7 +229,10 @@ def cmd_pull(directory=".", strategy="safe", keep_remote=False, ack_wipe_on_conf
     hid = st["handoff_id"]
     base = rem["server_url"].rstrip("/")
 
-    req = urllib.request.Request(f"{base}/v1/handoffs/{urllib.parse.quote(hid)}/pull?include_state=1", headers={"Authorization": f"Bearer {rem['token']}"})
+    req = urllib.request.Request(
+        f"{base}/v1/handoffs/{urllib.parse.quote(hid)}/pull?include_state=1",
+        headers={"Authorization": f"Bearer {rem['token']}", "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) SwadesCLI/1.0"},
+    )
     try:
         with urllib.request.urlopen(req, timeout=60) as resp:
             bundle_sha = (resp.headers.get("X-Swades-Bundle-SHA256") or "").strip().lower()
