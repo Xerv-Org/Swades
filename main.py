@@ -1186,6 +1186,10 @@ class Workspace:
         self.seen = self._snapshot()
 
     def _path(self, raw):
+        sb = os.environ.get("SWADES_HANDOFF_SANDBOX_ROOT")
+        if sb:
+            from engine.handoff_sandbox import resolve_jailed_path
+            return resolve_jailed_path(sb, raw)
         target = (self.root / raw).resolve()
         if target != self.root and self.root not in target.parents:
             raise ToolError(f"outside workspace: {raw}")
@@ -1646,10 +1650,19 @@ class Workspace:
         timeout = int(a.get("timeout") or self.cfg.run_timeout)
         prefix = sandbox_prefix(self.cfg)
         cmd = [*prefix, "/bin/sh", "-c", a["cmd"]] if prefix else a["cmd"]
-        proc = subprocess.Popen(
-            cmd, shell=not prefix, cwd=self.root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-            stdin=subprocess.DEVNULL, start_new_session=True, env=scrub_env(self.cfg),
-        )
+        sb = os.environ.get("SWADES_HANDOFF_SANDBOX_ROOT")
+        if sb:
+            from engine.handoff_sandbox import build_sandboxed_subprocess_kwargs
+            kw = build_sandboxed_subprocess_kwargs(sb)
+            proc = subprocess.Popen(
+                cmd, shell=not prefix, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                stdin=subprocess.DEVNULL, **kw,
+            )
+        else:
+            proc = subprocess.Popen(
+                cmd, shell=not prefix, cwd=self.root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                stdin=subprocess.DEVNULL, start_new_session=True, env=scrub_env(self.cfg),
+            )
         box = {}
         reader = threading.Thread(target=self._drain, args=(proc, box), daemon=True)
         reader.start()

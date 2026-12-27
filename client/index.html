@@ -206,6 +206,7 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
         <span id="wsTitle" style="font-size:14px;font-weight:500">Swades</span>
       </div>
       <div class="row" style="font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--text-muted)">
+        <button class="ghost sm hidden" id="handoffBtn" type="button" title="Ephemeral Handoff Inspector" style="color:var(--accent-copper)">⇄ Handoff</button>
         <button class="ghost icon" id="filesBtn" type="button" title="Workspace Files & Artifacts" aria-label="Workspace Files"></button>
         <span>⌘K</span>
       </div>
@@ -242,6 +243,18 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
     </div>
     <div class="scroll" id="drawerBody"></div>
   </aside>
+</div>
+
+<div class="modal-bg" id="deviceModal">
+  <div class="modal" role="dialog" aria-label="Authorize PC Device" style="max-width:380px;align-items:center;text-align:center;padding:24px 20px;gap:12px">
+    <img class="mascot" src="/client/mascot.jpg" alt="Swades" style="width:48px;height:48px">
+    <b style="font-size:18px;font-weight:500">Authorize PC Device?</b>
+    <div id="deviceCodeText" class="meta" style="font-family:'JetBrains Mono',monospace"></div>
+    <div class="row" style="width:100%;justify-content:center">
+      <button class="ghost" id="deviceDenyBtn" type="button">Deny</button>
+      <button class="primary" id="deviceApproveBtn" type="button">Approve</button>
+    </div>
+  </div>
 </div>
 
 <div class="modal-bg" id="welcomeModal">
@@ -362,6 +375,7 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
     curAgentId: null,
     steerMode: "steer",
     collapsedWs: {},
+    handoffsByWs: {},
   };
 
   function el(tag, cls, text) {
@@ -602,7 +616,13 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
       }
       state.knownWsIds = new Set(list.map((w) => w.id));
       state.workspaces = list;
+      try {
+        const hres = await api("/v1/handoffs");
+        state.handoffsByWs = {};
+        for (const h of hres.handoffs || []) state.handoffsByWs[h.workspace_id] = h;
+      } catch {}
       renderWsList();
+      if (state.curWs) $("handoffBtn").classList.toggle("hidden", !state.handoffsByWs[state.curWs.id]);
       if (!state.curWs && state.workspaces.length) selectWorkspace(state.workspaces[0].id);
     } catch (e) {
       if (e.status === 401) openWelcome();
@@ -697,6 +717,14 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
       btn.onclick = () => selectWorkspace(w.id);
       btn.onkeydown = (ev) => { if (ev.key === "Enter" && ev.target === btn) selectWorkspace(w.id); };
       grp.appendChild(btn);
+      const hf = state.handoffsByWs[w.id];
+      if (hf) {
+        const badge = el("div", "meta", `⇄ Ephemeral · ${hf.device_name || "PC"}${hf.changed_files_count ? ` (+${hf.changed_files_count} files)` : ""}`);
+        badge.style.padding = "0 10px 4px 14px";
+        badge.style.fontSize = "11px";
+        badge.style.color = "var(--accent-copper)";
+        grp.appendChild(badge);
+      }
 
       if (ags.length && !state.collapsedWs[w.id]) {
         const sub = el("div", "ag-list");
@@ -858,6 +886,7 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
     state.curWs = ws;
     $("wsTitle").textContent = ws.name || ws.id;
     $("diffBtn").classList.toggle("hidden", !ws.has_git);
+    $("handoffBtn").classList.toggle("hidden", !state.handoffsByWs[id]);
     loadWorkspaceAgents(id);
     renderWsList();
     if (ws.active_run_id) { $("feed").textContent = ""; attachRun(ws.active_run_id); }
@@ -1873,9 +1902,61 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
     }
   };
 
+  async function openHandoffDrawer() {
+    if (!state.curWs) return;
+    const hf = state.handoffsByWs[state.curWs.id];
+    if (!hf) return;
+    setDrawerMode("drawer-open", "Ephemeral Handoff");
+    state.drawerTab = "handoff";
+    const body = $("drawerBody");
+    body.textContent = "Loading handoff status…";
+    try {
+      const st = await api(`/v1/handoffs/${encodeURIComponent(hf.handoff_id)}/status`);
+      body.textContent = "";
+      const card = el("div", "card");
+      const ttlHrs = Math.max(0, Math.round(((hf.expires_at || 0) - Date.now() / 1000) / 3600));
+      const repoDesc = hf.repo_mode === "git" && hf.git ? `Git @ ${hf.git.branch || "HEAD"}` : "Folder";
+      card.append(
+        el("b", "", `${hf.device_name || "PC"} • ${repoDesc}`),
+        el("div", "meta", `Status: ${st.status} • TTL: ~${ttlHrs}h • Disk: ${(st.size_bytes / (1024 * 1024)).toFixed(2)} MB / 150 MB`),
+      );
+      const acts = el("div", "row");
+      const cpBtn = el("button", "sm", "Copy Pull Command"); cpBtn.type = "button";
+      cpBtn.onclick = () => { if (navigator.clipboard) navigator.clipboard.writeText("python3 handoff_cli.py handoff pull"); cpBtn.textContent = "Copied ✓"; };
+      const wipeBtn = el("button", "sm", "Wipe Now"); wipeBtn.type = "button"; wipeBtn.style.color = "#fca5a5";
+      wipeBtn.onclick = async () => {
+        if (!confirm("Permanently wipe this ephemeral workspace from server?")) return;
+        await api(`/v1/handoffs/${encodeURIComponent(hf.handoff_id)}?force=1`, { method: "DELETE" });
+        closeDrawer();
+        state.curWs = null;
+        await loadWorkspaces();
+        renderEmptyState();
+      };
+      acts.append(cpBtn, wipeBtn);
+      card.appendChild(acts);
+      body.appendChild(card);
+
+      const ch = el("div", "card");
+      ch.appendChild(el("b", "", `Changed Files (+${(st.added || []).length} ~${(st.modified || []).length} -${(st.deleted || []).length})`));
+      for (const f of st.added || []) ch.appendChild(el("div", "diff-line diff-add", `+ ${f}`));
+      for (const f of st.modified || []) ch.appendChild(el("div", "diff-line diff-hdr", `~ ${f}`));
+      for (const f of st.deleted || []) ch.appendChild(el("div", "diff-line diff-del", `- ${f}`));
+      if (st.diff_preview) {
+        const det = el("details");
+        det.append(el("summary", "", "Live Diff Preview"), el("pre", "log-pre", st.diff_preview));
+        ch.appendChild(det);
+      }
+      body.appendChild(ch);
+    } catch (e) {
+      body.textContent = e.message;
+    }
+  }
+  $("handoffBtn").onclick = openHandoffDrawer;
+
   const qp = new URLSearchParams(window.location.search);
   const urlTok = qp.get("token");
   const urlConn = qp.get("connected");
+  const urlDevCode = qp.get("device_code");
   if (urlTok) {
     state.token = urlTok.trim();
     localStorage.setItem("swades_token", state.token);
@@ -1885,6 +1966,18 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
   }
   renderEmptyState();
   if (!state.token) openWelcome();
+  if (urlDevCode && state.token) {
+    $("deviceCodeText").textContent = `Code: ${urlDevCode}`;
+    $("deviceModal").classList.add("open");
+    $("deviceDenyBtn").onclick = () => { $("deviceModal").classList.remove("open"); };
+    $("deviceApproveBtn").onclick = async () => {
+      try {
+        await api("/v1/auth/device/approve", { method: "POST", body: JSON.stringify({ user_code: urlDevCode }) });
+        $("deviceModal").classList.remove("open");
+        showToast("✓ PC device authorized");
+      } catch (e) { alert(e.message); }
+    };
+  }
   if (urlConn) {
     state.connSearch = urlConn;
     openConnectors();
@@ -1892,6 +1985,25 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
   window.addEventListener("message", (e) => {
     if (e.data && e.data.type === "swades:connector_connected" && state.drawerTab === "connectors") openConnectors();
   });
+  (async function watchHandoffEvents() {
+    if (!state.token) return;
+    try {
+      const resp = await fetch(`${state.url.replace(/\/$/, "")}/v1/handoffs/events`, { headers: { Authorization: `Bearer ${state.token}`, Accept: "text/event-stream" } });
+      if (!resp.ok || !resp.body) return;
+      const r = resp.body.getReader(), dec = new TextDecoder();
+      let buf = "";
+      while (true) {
+        const { value, done } = await r.read();
+        if (done) break;
+        buf += dec.decode(value, { stream: true });
+        const parts = buf.split("\n\n");
+        buf = parts.pop() || "";
+        for (const p of parts) {
+          if (p.includes("event: handoff_created") || p.includes("event: handoff_wiped")) loadWorkspaces();
+        }
+      }
+    } catch {}
+  })();
 
   async function pollWorkspaceRuns() {
     if (!state.token || !state.curWs || document.hidden) return;

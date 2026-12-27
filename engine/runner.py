@@ -218,6 +218,8 @@ class RunManager:
         env["SWADES_ENGINE_HOME"] = str(self.workspaces.engine_home)
         env["SWADES_OWNER_ID"] = ws["owner_id"]
         env["SWADES_WORKSPACE_ID"] = ws["id"]
+        if ws.get("handoff_id"):
+            env["SWADES_HANDOFF_SANDBOX_ROOT"] = ws["root"]
         env["SWADES_ROUTINE_DEPTH"] = str((run or {}).get("spawn_depth") or 0)
         env["SWADES_AGENT_EVENTS"] = "1"
         if run and run.get("id"):

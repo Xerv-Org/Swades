@@ -7,6 +7,7 @@ import urllib.parse
 
 from engine.auth import AuthError, authenticate_headers
 from engine.git_ops import GitError, bootstrap_repo, get_diff, sync_repo
+from engine.handoff_api import HandoffAPI
 from engine.profiles import discover_installed_plugins
 from engine.routines import MAX_WEBHOOK_BYTES, RoutineError
 from engine.runner import RunnerError
@@ -20,6 +21,7 @@ class EngineAPI:
         self.workspaces = workspaces
         self.runner = runner
         self.routines = routines
+        self.handoffs = HandoffAPI(workspaces, runner)
 
     def _cors_headers(self, handler):
         origins = [x.strip() for x in os.environ.get("SWADES_CORS_ORIGINS", "").split(",") if x.strip()]
@@ -62,6 +64,8 @@ class EngineAPI:
         path = parsed.path
         if not path.startswith("/v1/"):
             return False
+        if self.handoffs.handle(handler, method, raw_path):
+            return True
 
         if method == "OPTIONS":
             handler.send_response(204)
@@ -107,7 +111,7 @@ class EngineAPI:
             return True
 
         try:
-            owner_id = authenticate_headers(handler.headers)
+            owner_id = self.handoffs.auth.authenticate_headers(handler.headers)["user_id"]
             qs = urllib.parse.parse_qs(parsed.query)
 
             if method == "POST" and path == "/v1/workspaces":

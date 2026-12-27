@@ -88,14 +88,20 @@ class WorkspaceStore:
                 raise WorkspaceError("not_found", f"workspace {wid} not found", 404)
             return dict(ws)
 
-    def create_workspace(self, owner_id, name="", workspace_id=None, default_profile="auto", repo_url="", init_git=False, budget_usd=None):
+    def create_workspace(self, owner_id, name="", workspace_id=None, default_profile="auto", repo_url="", init_git=False, budget_usd=None, custom_root=None, custom_home=None, handoff_id=""):
         owner = self._validate_id(owner_id, "owner_id")
         wid = self._validate_id(workspace_id) if workspace_id else uuid.uuid4().hex[:12]
         prof = str(default_profile or "auto")
         if prof not in ("auto", "code", "bot"):
             raise WorkspaceError("invalid_profile", "default_profile must be auto, code, or bot", 400)
-        root = self._safe_child(self.workspaces_dir, owner, wid)
-        home = self._safe_child(self.state_dir, owner, wid)
+        root = Path(custom_root).resolve() if custom_root else self._safe_child(self.workspaces_dir, owner, wid)
+        home = Path(custom_home).resolve() if custom_home else self._safe_child(self.state_dir, owner, wid)
+        if custom_root:
+            if self.engine_home not in root.parents:
+                raise WorkspaceError("path_escape", "custom_root must be inside engine_home", 400)
+        if custom_home:
+            if self.engine_home not in home.parents:
+                raise WorkspaceError("path_escape", "custom_home must be inside engine_home", 400)
         with self._reg_lock:
             reg = self._load_reg(owner)
             if wid in reg:
@@ -117,6 +123,7 @@ class WorkspaceStore:
                 "last_session_id": "",
                 "last_checkpoint_id": "",
                 "active_run_id": "",
+                "handoff_id": str(handoff_id or ""),
                 "budget_usd": float(budget_usd) if budget_usd is not None else None,
                 "created_at": now,
                 "updated_at": now,

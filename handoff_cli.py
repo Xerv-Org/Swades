@@ -1,0 +1,333 @@
+"""Swades PC CLI for ephemeral workspace handoff (login, push, status, pull, attach, abort)."""
+
+import argparse
+import hashlib
+import json
+import os
+import socket
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+from engine.handoff_pack import apply_pull_to_pc, pack_workspace
+
+
+def remote_config_path():
+    custom = os.environ.get("SWADES_REMOTE_CONFIG")
+    return Path(custom) if custom else (Path.home() / ".swades" / "remote.json")
+
+
+def load_remote_config():
+    p = remote_config_path()
+    if not p.is_file():
+        return None
+    try:
+        return json.loads(p.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+
+
+def save_remote_config(data):
+    p = remote_config_path()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    if os.name == "posix":
+        os.chmod(p, 0o600)
+
+
+def _handoff_state_path(directory="."):
+    return Path(directory).resolve() / ".swades_handoff.json"
+
+
+def load_handoff_state(directory="."):
+    p = _handoff_state_path(directory)
+    if not p.is_file():
+        return None
+    try:
+        return json.loads(p.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+
+
+def save_handoff_state(directory, data):
+    root = Path(directory).resolve()
+    p = root / ".swades_handoff.json"
+    p.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    excl = root / ".git" / "info" / "exclude"
+    if excl.parent.is_dir():
+        cur = excl.read_text(encoding="utf-8", errors="replace") if excl.is_file() else ""
+        if ".swades_handoff.json" not in cur.splitlines():
+            with open(excl, "a", encoding="utf-8") as f:
+                if cur and not cur.endswith("\n"):
+                    f.write("\n")
+                f.write(".swades_handoff.json\n")
+
+
+def _http_json(url, method="GET", token="", body=None, headers=None, timeout=20):
+    hdrs = {"Accept": "application/json", **(headers or {})}
+    if token:
+        hdrs["Authorization"] = f"Bearer {token}"
+    raw = None
+    if body is not None:
+        hdrs.setdefault("Content-Type", "application/json")
+        raw = json.dumps(body).encode("utf-8")
+    req = urllib.request.Request(url, data=raw, headers=hdrs, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return resp.status, json.loads(resp.read().decode("utf-8") or "{}")
+    except urllib.error.HTTPError as exc:
+        msg = exc.read().decode("utf-8", "replace")
+        try:
+            err = json.loads(msg)
+            msg = (err.get("error") or {}).get("message") or msg
+        except Exception:
+            pass
+        raise RuntimeError(f"HTTP {exc.code}: {msg}")
+
+
+def _require_remote():
+    cfg = load_remote_config()
+    if not cfg or not cfg.get("server_url") or not cfg.get("token"):
+        raise RuntimeError("Not paired with a remote Swades server. Run `/login --server <URL>` or `python3 handoff_cli.py login --server <URL>` first.")
+    return cfg
+
+
+def cmd_login(server_url, token=None):
+    base = str(server_url).strip().rstrip("/")
+    if not base:
+        raise RuntimeError("server_url is required")
+    dev = socket.gethostname()
+    if token:
+        _, me = _http_json(f"{base}/v1/auth/me", token=token.strip())
+        save_remote_config({"server_url": base, "token": token.strip(), "username": me.get("username", "owner"), "device_name": dev})
+        print(f"✓ Paired with {base} as {me.get('username', 'owner')}")
+        return 0
+
+    _, start = _http_json(f"{base}/v1/auth/device/start", method="POST", body={"device_name": dev})
+    print("+----------------------------------------------------+")
+    print("| Swades Device Pairing                              |")
+    print(f"| URL:  {start['verification_url']:<45}|")
+    print(f"| Code: {start['user_code']:<45}|")
+    print("+----------------------------------------------------+")
+    interval = max(1, int(start.get("interval") or 3))
+    deadline = time.time() + int(start.get("expires_in") or 600)
+    while time.time() < deadline:
+        time.sleep(interval)
+        _, poll = _http_json(f"{base}/v1/auth/device/poll", method="POST", body={"device_code": start["device_code"]})
+        if poll.get("status") == "approved" and poll.get("token"):
+            save_remote_config({
+                "server_url": base,
+                "token": poll["token"],
+                "username": poll.get("username", poll.get("user_id", "user")),
+                "device_name": dev,
+            })
+            print(f"✓ Authorized and saved credentials for {poll.get('username', 'user')}")
+            return 0
+    raise RuntimeError("Device login timed out")
+
+
+def cmd_push(directory=".", name=""):
+    rem = _require_remote()
+    root = Path(directory).resolve()
+    existing = load_handoff_state(root)
+    with tempfile.NamedTemporaryFile(suffix=".tar.gz", delete=False) as tf:
+        tmp_tar = tf.name
+    try:
+        manifest, tar_sha = pack_workspace(root, tmp_tar, workspace_name=name or root.name)
+        raw = Path(tmp_tar).read_bytes()
+    finally:
+        if os.path.exists(tmp_tar):
+            os.unlink(tmp_tar)
+
+    hdrs = {
+        "Content-Type": "application/gzip",
+        "Authorization": f"Bearer {rem['token']}",
+        "X-Swades-Manifest-SHA256": tar_sha,
+        "X-Swades-Device": rem.get("device_name") or socket.gethostname(),
+        "X-Swades-Workspace-Name": name or root.name,
+    }
+    if existing and existing.get("handoff_id") and existing.get("server_url") == rem["server_url"]:
+        hdrs["X-Swades-Handoff-Id"] = existing["handoff_id"]
+
+    req = urllib.request.Request(f"{rem['server_url'].rstrip('/')}/v1/handoffs/push", data=raw, headers=hdrs, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=60) as resp:
+            res = json.loads(resp.read().decode("utf-8") or "{}")
+    except urllib.error.HTTPError as exc:
+        raise RuntimeError(f"Push failed HTTP {exc.code}: {exc.read().decode('utf-8', 'replace')}")
+
+    save_handoff_state(root, {
+        "handoff_id": res["handoff_id"],
+        "workspace_id": res["workspace_id"],
+        "server_url": rem["server_url"],
+        "pushed_at": manifest["created_at"],
+        "base_head_sha": (manifest.get("git") or {}).get("head_sha"),
+    })
+    print(f"✓ Handoff pushed: {res['handoff_id']} ({res.get('files_count', 0)} files, {len(raw) / 1024:.1f} KB)")
+    if res.get("skipped_files"):
+        print(f"  ! Skipped {len(res['skipped_files'])} oversized file(s)")
+    print(f"  Open Web UI: {res.get('web_url')}")
+    return res
+
+
+def cmd_status(directory="."):
+    rem = _require_remote()
+    st = load_handoff_state(directory)
+    if not st or not st.get("handoff_id"):
+        raise RuntimeError("No active handoff bound to this directory.")
+    _, res = _http_json(f"{rem['server_url'].rstrip('/')}/v1/handoffs/{urllib.parse.quote(st['handoff_id'])}/status", token=rem["token"])
+    print(f"Handoff {res['handoff_id']} [{res['status']}] | active_runs={res.get('active_runs', 0)}")
+    print(f"  added={len(res.get('added', []))} modified={len(res.get('modified', []))} deleted={len(res.get('deleted', []))}")
+    return res
+
+
+def cmd_pull(directory=".", strategy="safe", keep_remote=False, ack_wipe_on_conflict=False):
+    rem = _require_remote()
+    root = Path(directory).resolve()
+    st = load_handoff_state(root)
+    if not st or not st.get("handoff_id"):
+        raise RuntimeError("No active handoff bound to this directory.")
+    hid = st["handoff_id"]
+    base = rem["server_url"].rstrip("/")
+
+    req = urllib.request.Request(f"{base}/v1/handoffs/{urllib.parse.quote(hid)}/pull?include_state=1", headers={"Authorization": f"Bearer {rem['token']}"})
+    try:
+        with urllib.request.urlopen(req, timeout=60) as resp:
+            bundle_sha = (resp.headers.get("X-Swades-Bundle-SHA256") or "").strip().lower()
+            raw = resp.read()
+    except urllib.error.HTTPError as exc:
+        raise RuntimeError(f"Pull failed HTTP {exc.code}: {exc.read().decode('utf-8', 'replace')}")
+
+    if bundle_sha and hashlib.sha256(raw).hexdigest() != bundle_sha:
+        raise RuntimeError("Downloaded bundle SHA-256 verification failed; server copy preserved.")
+
+    with tempfile.NamedTemporaryFile(suffix=".tar.gz", delete=False) as tf:
+        tf.write(raw)
+        tmp_tar = tf.name
+    try:
+        res = apply_pull_to_pc(root, tmp_tar, strategy=strategy, handoff_id=hid)
+    finally:
+        if os.path.exists(tmp_tar):
+            os.unlink(tmp_tar)
+
+    print(f"✓ Applied {len(res['applied'])} file(s), deleted {len(res['deleted'])}, conflicts {len(res['conflicts'])}")
+    if res["conflicts"]:
+        print(f"  ! Conflicts saved as *.swades-remote (backup: {res['backup_dir']}): {', '.join(res['conflicts'])}")
+    if not keep_remote and res["verified"] and (not res["conflicts"] or ack_wipe_on_conflict):
+        _, ack = _http_json(
+            f"{base}/v1/handoffs/{urllib.parse.quote(hid)}/ack-wipe",
+            method="POST",
+            token=rem["token"],
+            body={"bundle_sha256": res["bundle_sha256"]},
+        )
+        freed_mb = (ack.get("freed_bytes") or 0) / (1024 * 1024)
+        print(f"✓ Synced locally and permanently wiped ephemeral workspace from server (freed {freed_mb:.2f} MB).")
+        hp = _handoff_state_path(root)
+        if hp.is_file():
+            hp.unlink()
+    elif res["conflicts"] and not keep_remote and not ack_wipe_on_conflict:
+        print("  ! Remote workspace retained due to conflicts; resolve and run `handoff abort` or pass `--ack-wipe-on-conflict`.")
+    return res
+
+
+def cmd_abort(directory="."):
+    rem = _require_remote()
+    root = Path(directory).resolve()
+    st = load_handoff_state(root)
+    if not st or not st.get("handoff_id"):
+        raise RuntimeError("No active handoff bound to this directory.")
+    _, res = _http_json(f"{rem['server_url'].rstrip('/')}/v1/handoffs/{urllib.parse.quote(st['handoff_id'])}?force=1", method="DELETE", token=rem["token"])
+    hp = _handoff_state_path(root)
+    if hp.is_file():
+        hp.unlink()
+    print(f"✓ Aborted and wiped remote handoff {st['handoff_id']}")
+    return res
+
+
+def cmd_attach(directory="."):
+    rem = _require_remote()
+    st = load_handoff_state(directory)
+    if not st or not st.get("workspace_id"):
+        raise RuntimeError("No active handoff bound to this directory.")
+    base = rem["server_url"].rstrip("/")
+    wid = st["workspace_id"]
+    print(f"Attached to remote workspace {wid} at {base} (Ctrl+C to detach)")
+    while True:
+        try:
+            prompt_txt = input("remote> ").strip()
+        except (EOFError, KeyboardInterrupt):
+            print()
+            break
+        if not prompt_txt:
+            continue
+        if prompt_txt in ("/exit", "/quit", "exit"):
+            break
+        _, run = _http_json(f"{base}/v1/workspaces/{urllib.parse.quote(wid)}/runs", method="POST", token=rem["token"], body={"prompt": prompt_txt})
+        rid = run["id"]
+        while True:
+            time.sleep(1.0)
+            _, r = _http_json(f"{base}/v1/runs/{urllib.parse.quote(rid)}", token=rem["token"])
+            if r.get("status") != "running":
+                print(r.get("result") or f"[{r.get('status')}]")
+                break
+    return 0
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="swades-handoff")
+    sub = ap.add_subparsers(dest="cmd")
+
+    p_login = sub.add_parser("login")
+    p_login.add_argument("--server", required=True)
+    p_login.add_argument("--token", default="")
+
+    p_hf = sub.add_parser("handoff")
+    hf_sub = p_hf.add_subparsers(dest="action")
+
+    p_push = hf_sub.add_parser("push")
+    p_push.add_argument("--dir", default=".")
+    p_push.add_argument("--name", default="")
+
+    p_st = hf_sub.add_parser("status")
+    p_st.add_argument("--dir", default=".")
+
+    p_pull = hf_sub.add_parser("pull")
+    p_pull.add_argument("--dir", default=".")
+    p_pull.add_argument("--strategy", default="safe", choices=("safe", "branch", "force"))
+    p_pull.add_argument("--keep-remote", action="store_true")
+    p_pull.add_argument("--ack-wipe-on-conflict", action="store_true")
+
+    p_att = hf_sub.add_parser("attach")
+    p_att.add_argument("--dir", default=".")
+
+    p_ab = hf_sub.add_parser("abort")
+    p_ab.add_argument("--dir", default=".")
+
+    ns = ap.parse_args(argv)
+    if ns.cmd == "login":
+        return cmd_login(ns.server, ns.token or None)
+    if ns.cmd == "handoff":
+        if ns.action == "push":
+            cmd_push(ns.dir, ns.name)
+            return 0
+        if ns.action == "status":
+            cmd_status(ns.dir)
+            return 0
+        if ns.action == "pull":
+            cmd_pull(ns.dir, strategy=ns.strategy, keep_remote=ns.keep_remote, ack_wipe_on_conflict=ns.ack_wipe_on_conflict)
+            return 0
+        if ns.action == "attach":
+            return cmd_attach(ns.dir)
+        if ns.action == "abort":
+            cmd_abort(ns.dir)
+            return 0
+    ap.print_help()
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

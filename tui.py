@@ -370,7 +370,32 @@ def chat(m, cfg, meter, sessions, replace):
             if cmd in ("/exit", "/quit"):
                 break
             if cmd == "/help":
-                print(f"{D}  /browser <task>  Run task async in browser_mcp (non-blocking)\n  /jobs            List background /browser jobs\n  /stop            Take over active /browser job (Browser: you took over)\n  /routines        List always-on routines in current workspace\n  /schedule <once|cron|interval> <spec> <prompt>  Create a routine\n  /routine <run|pause|resume|delete> <id>  Control a routine\n  /provider <name> groq, openrouter, gemini, ollama\n  /models          List & pick available models\n  /model <#|name>  Select model by number or name\n  /key <api_key>   Validate & save API key\n  /url <base_url>  Set OpenAI-compatible base URL\n  /mode <fast|strict>  Toggle fast vs plan+critic\n  /undo            Restore last checkpoint\n  /clear           Reset conversation session\n  /exit            Quit Swades{R}")
+                print(f"{D}  /browser <task>  Run task async in browser_mcp (non-blocking)\n  /jobs            List background /browser jobs\n  /stop            Take over active /browser job (Browser: you took over)\n  /login <url> [tok]  Pair PC with remote Swades server\n  /handoff <push|status|pull|abort>  Sync workspace to/from remote server\n  /routines        List always-on routines in current workspace\n  /schedule <once|cron|interval> <spec> <prompt>  Create a routine\n  /routine <run|pause|resume|delete> <id>  Control a routine\n  /provider <name> groq, openrouter, gemini, ollama\n  /models          List & pick available models\n  /model <#|name>  Select model by number or name\n  /key <api_key>   Validate & save API key\n  /url <base_url>  Set OpenAI-compatible base URL\n  /mode <fast|strict>  Toggle fast vs plan+critic\n  /undo            Restore last checkpoint\n  /clear           Reset conversation session\n  /exit            Quit Swades{R}")
+            elif cmd == "/login":
+                parts = arg.split()
+                if not parts:
+                    print(f"{Y}Usage: /login <server_url> [token]{R}")
+                else:
+                    try:
+                        import handoff_cli as hc
+                        hc.cmd_login(parts[0], parts[1] if len(parts) > 1 else None)
+                    except Exception as exc:
+                        print(f"{E}✗ {exc}{R}")
+            elif cmd == "/handoff":
+                parts = arg.split()
+                act = parts[0] if parts else "status"
+                try:
+                    import handoff_cli as hc
+                    if act == "push":
+                        hc.cmd_push(str(cfg.root), " ".join(parts[1:]))
+                    elif act == "pull":
+                        hc.cmd_pull(str(cfg.root))
+                    elif act == "abort":
+                        hc.cmd_abort(str(cfg.root))
+                    else:
+                        hc.cmd_status(str(cfg.root))
+                except Exception as exc:
+                    print(f"{E}✗ {exc}{R}")
             elif cmd == "/routines":
                 _cmd_routines(cfg)
             elif cmd == "/schedule":
