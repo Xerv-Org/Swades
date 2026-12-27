@@ -185,30 +185,43 @@ class HandoffAPI:
                         handoff_id=hid,
                     )
 
-                # Import PC TUI session history into RunManager so Web UI & continue_session show it immediately
+                now = time.time()
+                # Import most recent PC TUI session history into RunManager so Web UI & continue_session show it immediately
                 sess_dir = Path(state_dir) / "sessions"
                 if sess_dir.is_dir() and not self.runner.list_runs(caller["user_id"], ws_id, limit=1):
-                    for sf in sorted(sess_dir.glob("*.json")):
-                        if sf.name.endswith(".transcript.json"):
-                            continue
+                    jls = sorted(sess_dir.glob("*.jsonl"), key=lambda p: p.stat().st_mtime, reverse=True)
+                    if jls:
                         try:
-                            sdata = json.loads(sf.read_text(encoding="utf-8"))
-                            if isinstance(sdata, dict) and sdata.get("task"):
-                                rid = f"hf_{uuid.uuid4().hex[:10]}"
-                                run_rec = {
-                                    "id": rid, "run_id": rid, "owner_id": caller["user_id"],
-                                    "workspace_id": ws_id, "prompt": str(sdata.get("task", "")),
-                                    "mode": "auto", "requested_profile": "auto", "resolved_profile": "code",
-                                    "status": "done", "session_id": str(sdata.get("id", "")),
-                                    "result": str(sdata.get("carry") or sdata.get("last") or "Imported from PC TUI session."),
-                                    "source": "handoff", "created_at": now, "finished_at": now,
-                                    "events_path": str(self.runner._events_path(state_dir, rid)),
-                                }
-                                self.runner._save_run(run_rec)
+                            sid = jls[0].stem
+                            for idx, ln in enumerate(jls[0].read_text(encoding="utf-8", errors="replace").splitlines()):
+                                if not ln.strip():
+                                    continue
+                                row = json.loads(ln)
+                                msgs = row.get("messages") or []
+                                u_raw = str((msgs[0] or {}).get("content") or "") if msgs else ""
+                                prompt_txt = ""
+                                if u_raw.startswith("TASK\n"):
+                                    prompt_txt = u_raw.split("\n\nCYCLE ", 1)[0][5:].strip()
+                                ans_txt = ""
+                                for m in reversed(msgs):
+                                    if m.get("role") == "assistant" and isinstance(m.get("content"), list):
+                                        ans_txt = "".join(b.get("text", "") for b in m["content"] if isinstance(b, dict) and b.get("type") == "text").strip()
+                                        if ans_txt:
+                                            break
+                                if prompt_txt and ans_txt:
+                                    rid = f"hf_{uuid.uuid4().hex[:10]}"
+                                    ts = now - max(0, 10 - idx)
+                                    self.runner._save_run({
+                                        "id": rid, "run_id": rid, "owner_id": caller["user_id"],
+                                        "workspace_id": ws_id, "prompt": prompt_txt,
+                                        "mode": "auto", "requested_profile": "auto", "resolved_profile": "code",
+                                        "status": "done", "session_id": sid, "result": ans_txt,
+                                        "source": "handoff", "created_at": ts, "finished_at": ts,
+                                        "events_path": str(self.runner._events_path(state_dir, rid)),
+                                    })
                         except Exception:
                             pass
 
-                now = time.time()
                 exp = now + self.sandbox.ttl_seconds()
                 meta = {
                     "handoff_id": hid,
