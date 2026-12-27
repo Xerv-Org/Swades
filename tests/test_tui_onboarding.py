@@ -39,6 +39,7 @@ class TestTuiOnboarding(unittest.TestCase):
                  (200, {"device_code": "dc_1", "user_code": "ABCD-1234", "verification_url": "http://127.0.0.1:6081/?device_code=ABCD-1234", "interval": 0, "expires_in": 10}),
                  (200, {"status": "approved", "token": "swd_tok", "username": "soham"}),
              ]), \
+             mock.patch("handoff_cli.load_remote_config", return_value=None), \
              mock.patch("handoff_cli.save_remote_config") as m_save, \
              mock.patch("handoff_cli.webbrowser.open"), \
              redirect_stdout(buf):

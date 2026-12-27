@@ -170,8 +170,15 @@ def _banner(cfg):
         box("Provider", cfg.provider),
         box("Mode    ", mode),
         box("Root    ", root),
-        f"{BG}{C}╰{'─' * (bw - 2)}╯{R}",
     ]
+    try:
+        import handoff_cli as _hc
+        _rem = _hc.load_remote_config()
+        if _rem and _rem.get("token"):
+            panel.append(box("Remote  ", f"@{_rem.get('username', 'paired')}"))
+    except Exception:
+        pass
+    panel.append(f"{BG}{C}╰{'─' * (bw - 2)}╯{R}")
     print()
     if w >= 58:
         pad = (len(logo) - len(panel)) // 2

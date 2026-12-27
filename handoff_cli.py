@@ -112,6 +112,17 @@ def default_server_url():
 
 def cmd_login(server_url=None, token=None):
     base = str(server_url or "").strip().rstrip("/")
+    if not base and not token:
+        existing = load_remote_config()
+        if existing and existing.get("token"):
+            print(f"✓ Already paired as @{existing.get('username', 'user')} on {existing.get('server_url')}")
+            try:
+                ans = input("Re-pair? [y/N]: ").strip().lower()
+            except (EOFError, KeyboardInterrupt):
+                print()
+                return 0
+            if ans not in ("y", "yes"):
+                return 0
     if not base:
         d_url = default_server_url()
         try:
@@ -213,7 +224,8 @@ def cmd_status(directory="."):
     rem = _require_remote()
     st = load_handoff_state(directory)
     if not st or not st.get("handoff_id"):
-        raise RuntimeError("No active handoff bound to this directory.")
+        print(f"No active handoff in this directory. Run `/handoff push` to sync to @{rem.get('username', 'server')}.")
+        return None
     _, res = _http_json(f"{rem['server_url'].rstrip('/')}/v1/handoffs/{urllib.parse.quote(st['handoff_id'])}/status", token=rem["token"])
     print(f"Handoff {res['handoff_id']} [{res['status']}] | active_runs={res.get('active_runs', 0)}")
     print(f"  added={len(res.get('added', []))} modified={len(res.get('modified', []))} deleted={len(res.get('deleted', []))}")
