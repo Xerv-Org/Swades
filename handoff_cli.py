@@ -4,7 +4,9 @@ import argparse
 import hashlib
 import json
 import os
+import shutil
 import socket
+import subprocess
 import sys
 import tempfile
 import time
@@ -140,13 +142,21 @@ def cmd_login(server_url=None, token=None):
 
     _, start = _http_json(f"{base}/v1/auth/device/start", method="POST", body={"device_name": dev})
     verify_url = f"{base}/?device_code={urllib.parse.quote(start['user_code'])}"
-    print("+----------------------------------------------------+")
-    print("| Swades Device Pairing                              |")
-    print(f"| URL:  {verify_url:<45}|")
-    print(f"| Code: {start['user_code']:<45}|")
-    print("+----------------------------------------------------+")
+    box_lines = [
+        "Swades Device Pairing",
+        f"URL:  {verify_url}",
+        f"Code: {start['user_code']}",
+    ]
+    bw = max(len(ln) for ln in box_lines)
+    print(f"+{'-' * (bw + 2)}+")
+    for ln in box_lines:
+        print(f"| {ln:<{bw}} |")
+    print(f"+{'-' * (bw + 2)}+")
     try:
-        webbrowser.open(verify_url)
+        if sys.platform.startswith("linux") and shutil.which("xdg-open"):
+            subprocess.Popen(["xdg-open", verify_url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        else:
+            webbrowser.open(verify_url)
     except Exception:
         pass
     interval = max(1, int(start.get("interval") or 3))
@@ -213,10 +223,11 @@ def cmd_push(directory=".", name=""):
         "pushed_at": manifest["created_at"],
         "base_head_sha": (manifest.get("git") or {}).get("head_sha"),
     })
+    web_url = f"{rem['server_url'].rstrip('/')}/?workspace={res['workspace_id']}"
     print(f"✓ Handoff pushed: {res['handoff_id']} ({res.get('files_count', 0)} files, {len(raw) / 1024:.1f} KB)")
     if res.get("skipped_files"):
         print(f"  ! Skipped {len(res['skipped_files'])} oversized file(s)")
-    print(f"  Open Web UI: {res.get('web_url')}")
+    print(f"  Open Web UI: {web_url}")
     return res
 
 
