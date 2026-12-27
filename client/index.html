@@ -621,6 +621,9 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
         state.handoffsByWs = {};
         for (const h of hres.handoffs || []) state.handoffsByWs[h.workspace_id] = h;
       } catch {}
+      if (state.curWs && !list.some((w) => w.id === state.curWs.id)) {
+        state.curWs = null; state.curAgentId = null; $("wsTitle").textContent = "Swades"; $("handoffBtn").classList.add("hidden"); renderEmptyState();
+      }
       renderWsList();
       if (state.curWs) $("handoffBtn").classList.toggle("hidden", !state.handoffsByWs[state.curWs.id]);
       if (!state.curWs && state.workspaces.length) selectWorkspace(state.workspaces[0].id);
@@ -2024,7 +2027,12 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
         refreshRoutineBadge();
         if (state.drawerTab === "routines") openRoutines();
       }
-    } catch {}
+    } catch (e) {
+      if (e.status === 404 && state.curWs) {
+        state.curWs = null; state.curAgentId = null; $("wsTitle").textContent = "Swades"; $("handoffBtn").classList.add("hidden"); renderEmptyState();
+        loadWorkspaces();
+      }
+    }
   }
 
   function parseJwtClaims(tok) {
