@@ -1,4 +1,89 @@
-import json, os, re, readline, shutil, sys, threading, time, urllib.error, urllib.request, uuid
+import getpass, json, os, re, readline, shutil, sys, textwrap, threading, time, urllib.error, urllib.request, uuid
+
+DEFAULT_MODELS = {
+    "groq": "openai/gpt-oss-120b",
+    "openai": "gpt-4o-mini",
+    "openrouter": "openai/gpt-4o-mini",
+    "gemini": "gemini-2.5-flash",
+    "anthropic": "claude-3-5-sonnet-latest",
+}
+
+ENV_PROVIDERS = [
+    ("GROQ_API_KEY", "groq", "https://api.groq.com/openai/v1"),
+    ("OPENAI_API_KEY", "openai", "https://api.openai.com/v1"),
+    ("OPENROUTER_API_KEY", "openrouter", "https://openrouter.ai/api/v1"),
+    ("GEMINI_API_KEY", "gemini", "https://generativelanguage.googleapis.com/v1beta/openai"),
+    ("ANTHROPIC_API_KEY", "anthropic", "https://api.anthropic.com/v1"),
+]
+
+ESSENTIAL_CMDS = ["/setup", "/model", "/login", "/handoff", "/browser", "/help", "/exit"]
+
+
+def format_command_bar(width=None):
+    w = max(32, (width or _w()) - 4)
+    lines = textwrap.wrap("  ".join(ESSENTIAL_CMDS), width=w, break_long_words=False, break_on_hyphens=False)
+    return "\n".join(f"  {ln}" for ln in lines)
+
+
+def auto_detect_provider(cfg, replace, probe_ollama=True):
+    if cfg.key and not cfg.model:
+        return replace(cfg, model=DEFAULT_MODELS.get(cfg.provider, "openai/gpt-oss-120b"))
+    if cfg.key and cfg.model:
+        return cfg
+    for env_k, prov, url in ENV_PROVIDERS:
+        val = (os.environ.get(env_k) or "").strip()
+        if val:
+            return replace(cfg, provider=prov, base_url=url, key=val, model=cfg.model or DEFAULT_MODELS.get(prov, "openai/gpt-oss-120b"))
+    if probe_ollama:
+        try:
+            with urllib.request.urlopen("http://127.0.0.1:11434/api/tags", timeout=0.3) as r:
+                data = json.loads(r.read().decode("utf-8") or "{}")
+            models = [m.get("name") for m in (data.get("models") or []) if m.get("name")]
+            if models:
+                return replace(cfg, provider="ollama", base_url="http://127.0.0.1:11434/v1", key="ollama", model=cfg.model or models[0])
+        except Exception:
+            pass
+    return cfg
+
+
+def run_setup_wizard(cfg, replace):
+    print(f"\n{B}{C}Quick Setup{R} {D}(or press 5 / Ctrl+C to skip){R}")
+    print(f"{D}Pick a provider: [1] Groq (Free & Fast)  [2] OpenAI  [3] OpenRouter  [4] Local Ollama  [5] Skip{R}")
+    try:
+        choice = input(f"{B}{C}choice [1]:{R} ").strip() or "1"
+    except (EOFError, KeyboardInterrupt):
+        print()
+        return cfg
+    if choice == "5" or choice.lower() == "skip":
+        return cfg
+    mapping = {
+        "1": ("groq", "https://api.groq.com/openai/v1"),
+        "2": ("openai", "https://api.openai.com/v1"),
+        "3": ("openrouter", "https://openrouter.ai/api/v1"),
+        "4": ("ollama", "http://127.0.0.1:11434/v1"),
+    }
+    prov, url = mapping.get(choice, mapping["1"])
+    if prov == "ollama":
+        cfg = replace(cfg, provider=prov, base_url=url, key="ollama", model="llama3.2")
+        try:
+            with urllib.request.urlopen("http://127.0.0.1:11434/api/tags", timeout=0.5) as r:
+                models = [m.get("name") for m in (json.loads(r.read().decode("utf-8") or "{}").get("models") or []) if m.get("name")]
+            if models:
+                cfg = replace(cfg, model=models[0])
+        except Exception:
+            pass
+    else:
+        try:
+            key = getpass.getpass(f"API key for {prov}: ").strip()
+        except (EOFError, KeyboardInterrupt):
+            print()
+            return cfg
+        if not key:
+            return cfg
+        cfg = replace(cfg, provider=prov, base_url=url, key=key, model=DEFAULT_MODELS.get(prov, "openai/gpt-oss-120b"))
+    _save_prefs(cfg)
+    print(f"{G}✓ Ready ({cfg.provider} / {cfg.model})! Type anything to start.{R}\n")
+    return cfg
 
 BG = "\033[48;2;0;0;0m"
 R, B, D = "\033[0m" + BG, "\033[1m", "\033[38;2;150;150;150m"
@@ -98,9 +183,9 @@ def _banner(cfg):
             print(f"  {row}")
         for line in panel:
             print(f" {line}")
-    print(f"\n{D}  /help  /browser  /jobs  /stop  /routines  /schedule  /routine  /provider  /models  /model  /key  /url  /mode  /undo  /clear  /exit{R}\n")
+    print(f"\n{D}{format_command_bar(w)}{R}\n")
     if not cfg.model or not cfg.key:
-        print(f"{C}  ! Set /provider, /key <api_key>, and /model <#|name> first.{R}\n")
+        print(f"{C}  ! Run /setup to connect a provider in 10 seconds.{R}\n")
 
 def _daemon_req(method, path, body=None):
     base = (os.environ.get("SWADES_DAEMON_URL") or "http://127.0.0.1:6081").rstrip("/")
@@ -341,11 +426,14 @@ def _start_bg_browser(m, cfg, replace, task, jobs, lock):
 
 def chat(m, cfg, meter, sessions, replace):
     cfg = _load_prefs(cfg, replace)
+    cfg = auto_detect_provider(cfg, replace)
     models_cache = []
     bg_jobs, bg_lock = [], threading.Lock()
     sys.stdout.write(BG + "\033[2J\033[H")
     sys.stdout.flush()
     _banner(cfg)
+    if (not cfg.model or not cfg.key) and sys.stdin.isatty():
+        cfg = run_setup_wizard(cfg, replace)
     state, orig_say = None, m.say
     sp = _Spinner()
     def ui_say(text):
@@ -370,17 +458,38 @@ def chat(m, cfg, meter, sessions, replace):
             if cmd in ("/exit", "/quit"):
                 break
             if cmd == "/help":
-                print(f"{D}  /browser <task>  Run task async in browser_mcp (non-blocking)\n  /jobs            List background /browser jobs\n  /stop            Take over active /browser job (Browser: you took over)\n  /login <url> [tok]  Pair PC with remote Swades server\n  /handoff <push|status|pull|abort>  Sync workspace to/from remote server\n  /routines        List always-on routines in current workspace\n  /schedule <once|cron|interval> <spec> <prompt>  Create a routine\n  /routine <run|pause|resume|delete> <id>  Control a routine\n  /provider <name> groq, openrouter, gemini, ollama\n  /models          List & pick available models\n  /model <#|name>  Select model by number or name\n  /key <api_key>   Validate & save API key\n  /url <base_url>  Set OpenAI-compatible base URL\n  /mode <fast|strict>  Toggle fast vs plan+critic\n  /undo            Restore last checkpoint\n  /clear           Reset conversation session\n  /exit            Quit Swades{R}")
+                print(
+                    f"{B}{C}Quickstart{R}\n"
+                    f"{D}  /setup            Interactive provider & API key setup\n"
+                    f"  /clear            Reset conversation session\n"
+                    f"  /exit             Quit Swades{R}\n"
+                    f"{B}{C}Agent & Models{R}\n"
+                    f"{D}  /provider <name>  groq, openai, openrouter, gemini, ollama\n"
+                    f"  /models           List & pick available models\n"
+                    f"  /model <#|name>   Select model by number or name\n"
+                    f"  /key <api_key>    Validate & save API key\n"
+                    f"  /url <base_url>   Set OpenAI-compatible base URL\n"
+                    f"  /mode <fast|strict> Toggle fast vs plan+critic\n"
+                    f"  /undo             Restore last checkpoint{R}\n"
+                    f"{B}{C}Routines & Browser{R}\n"
+                    f"{D}  /browser <task>   Run task async in browser_mcp\n"
+                    f"  /jobs | /stop     List or take over background /browser jobs\n"
+                    f"  /routines         List always-on routines\n"
+                    f"  /schedule <mode> <spec> <prompt>  Create a routine\n"
+                    f"  /routine <run|pause|resume|delete> <id>{R}\n"
+                    f"{B}{C}Cross-Device Handoff{R}\n"
+                    f"{D}  /login [url] [tok] Pair PC with remote Swades server\n"
+                    f"  /handoff <push|status|pull|abort> Sync workspace with server{R}"
+                )
+            elif cmd == "/setup":
+                cfg = run_setup_wizard(cfg, replace)
             elif cmd == "/login":
                 parts = arg.split()
-                if not parts:
-                    print(f"{Y}Usage: /login <server_url> [token]{R}")
-                else:
-                    try:
-                        import handoff_cli as hc
-                        hc.cmd_login(parts[0], parts[1] if len(parts) > 1 else None)
-                    except Exception as exc:
-                        print(f"{E}✗ {exc}{R}")
+                try:
+                    import handoff_cli as hc
+                    hc.cmd_login(parts[0] if parts else None, parts[1] if len(parts) > 1 else None)
+                except Exception as exc:
+                    print(f"{E}✗ {exc}{R}")
             elif cmd == "/handoff":
                 parts = arg.split()
                 act = parts[0] if parts else "status"

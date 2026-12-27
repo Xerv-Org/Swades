@@ -2839,6 +2839,18 @@ def read_task(words):
 
 
 def main():
+    if not inColab and len(sys.argv) > 1:
+        subcmd = sys.argv[1]
+        if subcmd == "web":
+            import swades_daemon
+            if hasattr(swades_daemon, "main"):
+                swades_daemon.main()
+            elif hasattr(swades_daemon, "run_daemon"):
+                swades_daemon.run_daemon()
+            return
+        if subcmd in ("login", "handoff"):
+            import handoff_cli
+            raise SystemExit(handoff_cli.main(sys.argv[1:]))
     if not inColab and admin(Config.load(llm=False)):
         return
     opts, words = parse_args([] if inColab else sys.argv[1:])

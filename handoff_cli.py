@@ -11,6 +11,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import webbrowser
 from pathlib import Path
 
 from engine.handoff_pack import apply_pull_to_pc, pack_workspace
@@ -96,15 +97,34 @@ def _require_remote():
     return cfg
 
 
-def cmd_login(server_url, token=None):
-    base = str(server_url).strip().rstrip("/")
+def default_server_url():
+    env_url = (os.environ.get("SWADES_DEFAULT_SERVER") or "").strip().rstrip("/")
+    if env_url:
+        return env_url
+    try:
+        with urllib.request.urlopen("http://127.0.0.1:6081/v1/health", timeout=0.25) as r:
+            if r.status == 200:
+                return "http://127.0.0.1:6081"
+    except Exception:
+        pass
+    return "https://phone-whisper-server.pages.dev/swades"
+
+
+def cmd_login(server_url=None, token=None):
+    base = str(server_url or "").strip().rstrip("/")
     if not base:
-        raise RuntimeError("server_url is required")
+        d_url = default_server_url()
+        try:
+            entered = input(f"Server URL [Enter for default: {d_url}]: ").strip().rstrip("/")
+        except (EOFError, KeyboardInterrupt):
+            print()
+            return 1
+        base = entered or d_url
     dev = socket.gethostname()
     if token:
         _, me = _http_json(f"{base}/v1/auth/me", token=token.strip())
         save_remote_config({"server_url": base, "token": token.strip(), "username": me.get("username", "owner"), "device_name": dev})
-        print(f"✓ Paired with {base} as {me.get('username', 'owner')}")
+        print(f"✓ Connected as @{me.get('username', 'owner')} — run /handoff push anytime.")
         return 0
 
     _, start = _http_json(f"{base}/v1/auth/device/start", method="POST", body={"device_name": dev})
@@ -113,20 +133,33 @@ def cmd_login(server_url, token=None):
     print(f"| URL:  {start['verification_url']:<45}|")
     print(f"| Code: {start['user_code']:<45}|")
     print("+----------------------------------------------------+")
+    try:
+        webbrowser.open(start["verification_url"])
+    except Exception:
+        pass
     interval = max(1, int(start.get("interval") or 3))
     deadline = time.time() + int(start.get("expires_in") or 600)
+    frames = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
+    idx = 0
     while time.time() < deadline:
+        sys.stdout.write(f"\r{frames[idx % len(frames)]} Waiting for approval...")
+        sys.stdout.flush()
+        idx += 1
         time.sleep(interval)
         _, poll = _http_json(f"{base}/v1/auth/device/poll", method="POST", body={"device_code": start["device_code"]})
         if poll.get("status") == "approved" and poll.get("token"):
+            sys.stdout.write("\r" + " " * 32 + "\r")
+            sys.stdout.flush()
+            uname = poll.get("username", poll.get("user_id", "user"))
             save_remote_config({
                 "server_url": base,
                 "token": poll["token"],
-                "username": poll.get("username", poll.get("user_id", "user")),
+                "username": uname,
                 "device_name": dev,
             })
-            print(f"✓ Authorized and saved credentials for {poll.get('username', 'user')}")
+            print(f"✓ Connected as @{uname} — run /handoff push anytime.")
             return 0
+    sys.stdout.write("\r" + " " * 32 + "\r")
     raise RuntimeError("Device login timed out")
 
 
@@ -282,7 +315,7 @@ def main(argv=None):
     sub = ap.add_subparsers(dest="cmd")
 
     p_login = sub.add_parser("login")
-    p_login.add_argument("--server", required=True)
+    p_login.add_argument("--server", default="")
     p_login.add_argument("--token", default="")
 
     p_hf = sub.add_parser("handoff")
@@ -309,7 +342,7 @@ def main(argv=None):
 
     ns = ap.parse_args(argv)
     if ns.cmd == "login":
-        return cmd_login(ns.server, ns.token or None)
+        return cmd_login(ns.server or None, ns.token or None)
     if ns.cmd == "handoff":
         if ns.action == "push":
             cmd_push(ns.dir, ns.name)
