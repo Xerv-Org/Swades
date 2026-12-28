@@ -12,9 +12,10 @@ from pathlib import Path
 VERSION = "1.0"
 
 PROMPT = (
-    "You have `render_explainer_video` to create narrated MP4 explainer videos. "
-    "Whenever a user asks for a video or explainer (e.g. 'make a video explaining X'), immediately call `render_explainer_video` "
-    "with 2-5 concise scenes: each scene needs `title`, clean spoken `narration` (no markdown/emojis), and 2-3 short `bullets`. "
+    "You have `render_explainer_video` to create actual narrated MP4 explainer videos. "
+    "Whenever a user asks for a video or explainer (e.g. 'make a video explaining X'), "
+    "ALWAYS call `render_explainer_video` directly right now — NEVER write a MoviePy/Python script, tutorial, or text-only storyboard instead of calling the tool. "
+    "Pass 2-4 concise scenes: each scene has `title`, clean spoken `narration` (no markdown/emojis), and 2-3 short `bullets`. "
     "Do NOT write raw `html` unless custom visuals are requested; the built-in renderer handles obsidian styling, TTS voice, and captions automatically."
 )
 
