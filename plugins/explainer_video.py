@@ -229,7 +229,7 @@ def _render_scene_ffmpeg_fallback(ffmpeg_bin, work, idx, sc_title, bullets, wav_
         f"drawbox=x={pad_x}:y={card_y}:w={card_w}:h={card_h}:color=0x26262a:t=2",
         f"drawbox=x={pad_x}:y={bar_y}:w={card_w}:h=4:color=0x26262a:t=fill",
         f"drawbox=x={pad_x}:y={bar_y}:w='max(4,{card_w}*t/{dur_sec:.3f})':h=4:color=0xd48454:t=fill",
-        f"drawtext=textfile='{title_txt}':fontcolor=0xffffff:fontsize={f_title}:x={pad_x + 36}:y={card_y + 44}:alpha='min(1,t/0.35)'",
+        f"drawtext=expansion=none:textfile='{title_txt}':fontcolor=0xffffff:fontsize={f_title}:x={pad_x + 36}:y={card_y + 44}:alpha='min(1,t/0.35)'",
     ]
     for bi, b in enumerate((bullets or [])[:4]):
         bf = work / f"bul_{idx:02d}_{bi}.txt"
@@ -237,7 +237,7 @@ def _render_scene_ffmpeg_fallback(ffmpeg_bin, work, idx, sc_title, bullets, wav_
         by = card_y + 125 + bi * (54 if width > height else 64)
         t_in = 0.25 + bi * 0.35
         filters.append(
-            f"drawtext=textfile='{bf}':fontcolor=0xd48454:fontsize={f_bul}:x={pad_x + 42}:y={by}:alpha='if(lt(t,{t_in:.2f}),0,min(1,(t-{t_in:.2f})/0.3))'"
+            f"drawtext=expansion=none:textfile='{bf}':fontcolor=0xd48454:fontsize={f_bul}:x={pad_x + 42}:y={by}:alpha='if(lt(t,{t_in:.2f}),0,min(1,(t-{t_in:.2f})/0.3))'"
         )
 
     r = subprocess.run(
