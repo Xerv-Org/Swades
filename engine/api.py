@@ -257,12 +257,20 @@ class EngineAPI:
                     self.runner.get_run(owner_id, rid)
                     handler.send_response(200)
                     handler.send_header("Content-Type", "text/event-stream")
-                    handler.send_header("Cache-Control", "no-cache")
+                    handler.send_header("Cache-Control", "no-cache, no-transform")
+                    handler.send_header("X-Accel-Buffering", "no")
                     handler.send_header("Connection", "close")
                     self._cors_headers(handler)
                     handler.end_headers()
                     handler.close_connection = True
                     try:
+                        import socket as _sock
+                        handler.connection.setsockopt(_sock.IPPROTO_TCP, _sock.TCP_NODELAY, 1)
+                    except Exception:
+                        pass
+                    try:
+                        handler.wfile.write(b": connected\n\n")
+                        handler.wfile.flush()
                         self.runner.stream_events(owner_id, rid, since_id, handler.wfile)
                     except (BrokenPipeError, ConnectionResetError):
                         pass
