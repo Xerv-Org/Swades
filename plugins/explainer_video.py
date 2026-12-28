@@ -12,10 +12,10 @@ from pathlib import Path
 VERSION = "1.0"
 
 PROMPT = (
-    "You have the `render_explainer_video` tool for generating narrated MP4 explainer videos from HTML/CSS/SVG scenes. "
-    "When the user asks for a video explainer: (1) plan 2-6 concise scenes, (2) write clean spoken `narration` (no markdown/emojis), "
-    "(3) provide self-contained single-file `html` per scene (zero external http/https URLs; expose `window.__SEEK__(tMs)` and `window.__SCENE_META__`) "
-    "or pass `bullets` to use the built-in Swades obsidian template, and (4) call `render_explainer_video` to render and stitch the final faststart MP4."
+    "You have `render_explainer_video` to create narrated MP4 explainer videos. "
+    "Whenever a user asks for a video or explainer (e.g. 'make a video explaining X'), immediately call `render_explainer_video` "
+    "with 2-5 concise scenes: each scene needs `title`, clean spoken `narration` (no markdown/emojis), and 2-3 short `bullets`. "
+    "Do NOT write raw `html` unless custom visuals are requested; the built-in renderer handles obsidian styling, TTS voice, and captions automatically."
 )
 
 _EXT_URL_RE = re.compile(r"""(?:src|href|url)\s*(?:=|\()\s*['"]?\s*https?://""", re.I)
