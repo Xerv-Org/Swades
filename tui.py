@@ -566,6 +566,8 @@ def chat(m, cfg, meter, sessions, replace):
                         hc.cmd_pull(str(cfg.root), workspace_id=parts[1] if len(parts) > 1 else None)
                     elif act == "abort":
                         hc.cmd_abort(str(cfg.root))
+                    elif act == "resolve":
+                        hc.cmd_resolve(str(cfg.root), choice=parts[1] if len(parts) > 1 else None)
                     else:
                         hc.cmd_status(str(cfg.root))
                 except Exception as exc:

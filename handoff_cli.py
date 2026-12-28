@@ -228,7 +228,8 @@ def cmd_push(directory=".", name="", state_dir=None):
     print(f"✓ Handoff pushed: {res['handoff_id']} ({res.get('files_count', 0)} files, {len(raw) / 1024:.1f} KB)")
     if res.get("skipped_files"):
         print(f"  ! Skipped {len(res['skipped_files'])} oversized file(s)")
-    print(f"  Open Web UI: {web_url}")
+    print(f"  Open: {web_url}")
+    print("  → Back on PC: /handoff pull")
     return res
 
 
@@ -255,6 +256,7 @@ def cmd_list():
     for w in wss:
         tag = "handoff" if w.get("handoff_id") else "phone"
         print(f"  {w['workspace_id']}  [{tag}]  {w.get('name', w['workspace_id'])}")
+    print("  → /handoff pull <id>")
     return wss
 
 
@@ -268,7 +270,7 @@ def cmd_pull(directory=".", strategy="safe", keep_remote=False, ack_wipe_on_conf
     else:
         st = load_handoff_state(root)
         if not st or not st.get("handoff_id"):
-            raise RuntimeError("No active handoff bound to this directory. Run `handoff list` and `handoff pull --workspace <id>` to pull a phone workspace.")
+            raise RuntimeError("No handoff here. → /handoff push  or  /handoff list")
         hid = st["handoff_id"]
 
     req = urllib.request.Request(
@@ -296,7 +298,9 @@ def cmd_pull(directory=".", strategy="safe", keep_remote=False, ack_wipe_on_conf
 
     print(f"✓ Applied {len(res['applied'])} file(s), deleted {len(res['deleted'])}, conflicts {len(res['conflicts'])}")
     if res["conflicts"]:
-        print(f"  ! Conflicts saved as *.swades-remote (backup: {res['backup_dir']}): {', '.join(res['conflicts'])}")
+        print(f"  ! Conflict: {', '.join(res['conflicts'])} (remote saved as *.swades-remote)")
+        if workspace_id:
+            save_handoff_state(root, {"handoff_id": hid, "workspace_id": str(workspace_id).strip(), "server_url": rem["server_url"]})
     if not keep_remote and res["verified"] and (not res["conflicts"] or ack_wipe_on_conflict):
         _, ack = _http_json(
             f"{base}/v1/handoffs/{urllib.parse.quote(hid)}/ack-wipe",
@@ -310,8 +314,51 @@ def cmd_pull(directory=".", strategy="safe", keep_remote=False, ack_wipe_on_conf
         if hp.is_file():
             hp.unlink()
     elif res["conflicts"] and not keep_remote and not ack_wipe_on_conflict:
-        print("  ! Remote workspace retained due to conflicts; resolve and run `handoff abort` or pass `--ack-wipe-on-conflict`.")
+        print("  → Resolve: /handoff resolve  (or /handoff abort)")
     return res
+
+
+def cmd_resolve(directory=".", choice=None):
+    root = Path(directory).resolve()
+    conflicts = sorted(
+        p for p in root.rglob("*.swades-remote")
+        if p.is_file() and ".git" not in p.parts and ".swades_backup" not in p.parts
+    )
+    if not conflicts:
+        print("No conflicts to resolve.")
+        return {"resolved": 0, "remaining": 0}
+    norm = (choice or "").strip().lower()
+    if norm in ("remote", "keep-remote", "2"):
+        norm = "keep-remote"
+    elif norm in ("local", "keep-local", "1"):
+        norm = "keep-local"
+    elif norm:
+        raise RuntimeError("Use `keep-local` or `keep-remote`.")
+    resolved = 0
+    for rc in conflicts:
+        orig = rc.with_name(rc.name[: -len(".swades-remote")])
+        rel = orig.relative_to(root)
+        pick = norm
+        if not pick:
+            ans = input(f"  {rel}: [1] Keep local  [2] Use remote  [3] Skip: ").strip()
+            pick = {"1": "keep-local", "2": "keep-remote"}.get(ans, "skip")
+        if pick == "keep-remote":
+            os.replace(rc, orig)
+            print(f"  ✓ Used remote: {rel}")
+            resolved += 1
+        elif pick == "keep-local":
+            rc.unlink()
+            print(f"  ✓ Kept local: {rel}")
+            resolved += 1
+    remaining = len(conflicts) - resolved
+    if remaining == 0:
+        st = load_handoff_state(root)
+        if st and st.get("handoff_id"):
+            try:
+                cmd_abort(root)
+            except Exception:
+                pass
+    return {"resolved": resolved, "remaining": remaining}
 
 
 def cmd_abort(directory="."):
@@ -389,6 +436,9 @@ def main(argv=None):
 
     p_ab = hf_sub.add_parser("abort")
     p_ab.add_argument("--dir", default=".")
+    p_res = hf_sub.add_parser("resolve")
+    p_res.add_argument("--dir", default=".")
+    p_res.add_argument("--choice", default="", choices=["", "keep-local", "keep-remote"])
 
     ns = ap.parse_args(argv)
     if ns.cmd == "login":
@@ -410,6 +460,8 @@ def main(argv=None):
             return cmd_attach(ns.dir)
         if ns.action == "abort":
             cmd_abort(ns.dir)
+        if ns.action == "resolve":
+            cmd_resolve(ns.dir, choice=ns.choice or None)
             return 0
     ap.print_help()
     return 1

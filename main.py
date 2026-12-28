@@ -527,7 +527,7 @@ class Config:
             skill_dir=skill_dir,
             plugins=plugins_on,
             plugin_names=names,
-            plugin_tools=_num("AGENT_PLUGIN_TOOLS", 16, 0),
+            plugin_tools=_num("AGENT_PLUGIN_TOOLS", 28, 0),
             market=_get("AGENT_REGISTRY") or "",
             ignore=IGNORE | extra,
             run_env=env_keep,
