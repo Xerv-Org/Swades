@@ -177,6 +177,22 @@ class RunManager:
             raise RunnerError("not_found", f"run {run_id} not found", 404)
         return r
 
+    def get_run_events(self, owner_id, run_id, since_id=0):
+        run = self.get_run(owner_id, run_id)
+        ep = Path(run["events_path"])
+        rows = []
+        if ep.is_file():
+            for ln in ep.read_text(encoding="utf-8").splitlines():
+                if not ln.strip():
+                    continue
+                try:
+                    ev = json.loads(ln)
+                    if int(ev.get("id", 0)) > int(since_id or 0):
+                        rows.append(ev)
+                except Exception:
+                    pass
+        return {"run": run, "events": rows}
+
     def active_runs_count(self):
         with self._lock:
             return len(self._procs)

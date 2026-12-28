@@ -1294,7 +1294,48 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
     renderRunTurn(runState);
 
     let lastId = 0;
+    let lastSseAt = 0;
     const terminal = new Set(["done", "error", "cancelled", "rejected"]);
+    const applyRunEv = async (evType, parsed) => {
+      if (evType === "log" && parsed.line) {
+        runState.logs.push(parsed.line);
+        if (!state.curAgentId) renderRunTurn(runState);
+        if (parsed.line.includes("approval_required")) pollApprovals();
+      } else if (evType === "plan_updated") {
+        const wId = parsed.workspace_id || (state.curWs && state.curWs.id) || "";
+        if (wId) { state.planByWs[wId] = parsed.plan || null; if (state.curWs && state.curWs.id === wId) renderPlanDock(); }
+      } else if (evType === "agent_spawned" || evType === "agent_status" || evType === "agent_chunk" || evType === "agent_message" || evType === "agent_done") {
+        handleAgentSse(runState.workspace_id || (state.curWs && state.curWs.id) || "", evType, parsed, runState);
+      } else if (evType === "done" || evType === "error" || evType === "cancelled") {
+        const prevLogs = runState.logs;
+        runState = await api(`/v1/runs/${encodeURIComponent(runId)}`);
+        runState.logs = prevLogs;
+        if (!state.curAgentId) renderRunTurn(runState);
+        if (state.curWs) loadWorkspaceAgents(state.curWs.id);
+        pollApprovals();
+      }
+    };
+    const fallbackTimer = setInterval(async () => {
+      if (ctrl.signal.aborted || terminal.has(runState.status) || runState.status === "awaiting_approval") {
+        clearInterval(fallbackTimer); return;
+      }
+      if (Date.now() - lastSseAt < 500) return;
+      try {
+        const snap = await api(`/v1/runs/${encodeURIComponent(runId)}/events?once=1&since=${lastId}`);
+        for (const ev of (snap.events || [])) {
+          if (Number(ev.id || 0) > lastId) {
+            lastId = Number(ev.id);
+            await applyRunEv(ev.type || "message", ev.data || {});
+          }
+        }
+        if (snap.run && terminal.has(snap.run.status) && !terminal.has(runState.status)) {
+          const prevLogs = runState.logs;
+          runState = snap.run; runState.logs = prevLogs;
+          renderRunTurn(runState);
+        }
+      } catch {}
+    }, 550);
+    try {
     while (!ctrl.signal.aborted && !terminal.has(runState.status) && runState.status !== "awaiting_approval") {
       try {
         const headers = { Authorization: `Bearer ${state.token}`, Accept: "text/event-stream" };
@@ -1314,28 +1355,17 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
             if (!f.trim() || f.startsWith(":")) continue;
             let evType = "message", evData = "{}";
             for (const ln of f.split("\n")) {
-              if (ln.startsWith("id: ")) lastId = Number(ln.slice(4)) || lastId;
+              if (ln.startsWith("id: ")) {
+                const nid = Number(ln.slice(4)) || 0;
+                if (nid <= lastId) { evType = "_skip"; break; }
+                lastId = nid;
+              }
               else if (ln.startsWith("event: ")) evType = ln.slice(7).trim();
               else if (ln.startsWith("data: ")) evData = ln.slice(6);
             }
-            const parsed = JSON.parse(evData);
-            if (evType === "log" && parsed.line) {
-              runState.logs.push(parsed.line);
-              if (!state.curAgentId) renderRunTurn(runState);
-              if (parsed.line.includes("approval_required")) pollApprovals();
-            } else if (evType === "plan_updated") {
-              const wId = parsed.workspace_id || (state.curWs && state.curWs.id) || "";
-              if (wId) { state.planByWs[wId] = parsed.plan || null; if (state.curWs && state.curWs.id === wId) renderPlanDock(); }
-            } else if (evType === "agent_spawned" || evType === "agent_status" || evType === "agent_chunk" || evType === "agent_message" || evType === "agent_done") {
-              handleAgentSse(runState.workspace_id || (state.curWs && state.curWs.id) || "", evType, parsed, runState);
-            } else if (evType === "done" || evType === "error" || evType === "cancelled") {
-              const prevLogs = runState.logs;
-              runState = await api(`/v1/runs/${encodeURIComponent(runId)}`);
-              runState.logs = prevLogs;
-              if (!state.curAgentId) renderRunTurn(runState);
-              if (state.curWs) loadWorkspaceAgents(state.curWs.id);
-              pollApprovals();
-            }
+            if (evType === "_skip") continue;
+            lastSseAt = Date.now();
+            await applyRunEv(evType, JSON.parse(evData));
           }
         }
         const prevLogs = runState.logs;
@@ -1348,6 +1378,7 @@ button.icon{width:34px;height:34px;min-height:34px;padding:0;border-radius:10px}
         await new Promise((r) => setTimeout(r, 1500));
       }
     }
+    } finally { clearInterval(fallbackTimer); }
     if (runState.session_id && state.curWs) state.curWs.last_session_id = runState.session_id;
     state.activeRunId = "";
     updateSendBtn(false);

@@ -254,6 +254,9 @@ class EngineAPI:
                         since_id = max(0, int(raw_since))
                     except (TypeError, ValueError):
                         since_id = 0
+                    if (qs.get("once") or [""])[0] in ("1", "true"):
+                        self._json(handler, 200, self.runner.get_run_events(owner_id, rid, since_id))
+                        return True
                     self.runner.get_run(owner_id, rid)
                     handler.send_response(200)
                     handler.send_header("Content-Type", "text/event-stream")
