@@ -1,0 +1,38 @@
+name: Good First Issue
+description: Self-contained contributor task ideal for first-time PRs.
+title: "[good first issue]: "
+labels: ["good first issue"]
+body:
+  - type: textarea
+    id: scope
+    attributes:
+      label: Scope
+      description: Concise description of what should change.
+    validations:
+      required: true
+
+  - type: textarea
+    id: files
+    attributes:
+      label: Files to Inspect
+      placeholder: |
+        - handoff_cli.py
+        - tests/test_tui_onboarding.py
+    validations:
+      required: true
+
+  - type: textarea
+    id: criteria
+    attributes:
+      label: Acceptance Criteria
+      placeholder: |
+        - [ ] Behavior implemented with stdlib only
+        - [ ] Unit tests added and passing
+    validations:
+      required: true
+
+  - type: input
+    id: verify_cmd
+    attributes:
+      label: Verification Command
+      value: "env -i PATH=\"$PATH\" HOME=\"$(mktemp -d)\" TERM=\"xterm-256color\" python3 -m unittest discover -s tests"

@@ -1,0 +1,75 @@
+name: Bug Report
+description: Report a crash, regression, sandbox/handoff issue, or UX dead end in Swades.
+title: "[bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for helping stress-test **Swades `v0.1.0`**. Paste exact repro steps and output so we can fix it fast.
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Core Engine
+        - Multi-Agent / Subagents
+        - Ephemeral Handoff & Device Auth
+        - Live Task-Plan
+        - Always-On Routines / git worktree
+        - Universal Artifacts
+        - MCP Connectors / OAuth / HITL
+        - Web UI
+        - Terminal TUI
+        - Cross-Platform
+        - Other
+    validations:
+      required: true
+
+  - type: input
+    id: os_python
+    attributes:
+      label: OS & Python Version
+      placeholder: "e.g. Ubuntu 24.04 / Python 3.12, Windows 11 / Python 3.11, Android Termux"
+    validations:
+      required: true
+
+  - type: input
+    id: provider_model
+    attributes:
+      label: LLM Provider / Model
+      placeholder: "e.g. groq / openai/gpt-oss-120b, ollama / qwen2.5-coder, or N/A"
+
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to Reproduce
+      placeholder: |
+        1. Run ...
+        2. Send prompt / click ...
+        3. Observe ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected_actual
+    attributes:
+      label: Expected vs Actual Behavior
+      placeholder: |
+        Expected: ...
+        Actual: ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: trace
+    attributes:
+      label: Details / Traceback / Console Output
+      render: text
+
+  - type: input
+    id: netuark_url
+    attributes:
+      label: Optional NeTuArk Post URL
+      placeholder: "https://netuark.pages.dev/..."

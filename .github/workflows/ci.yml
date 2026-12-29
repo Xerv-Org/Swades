@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.10", "3.11", "3.12"]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Syntax check all Python modules
+        run: |
+          python3 -m py_compile main.py swades_daemon.py tui.py handoff_cli.py engine/*.py
+          python3 -c "import pathlib, py_compile; [py_compile.compile(str(p), doraise=True) for p in pathlib.Path('plugins').rglob('*.py')]"
+
+      - name: Validate client/index.html inline JS
+        run: |
+          python3 -c "import re, pathlib; txt=pathlib.Path('client/index.html').read_text(encoding='utf-8'); s=re.findall(r'<script[^>]*>([\s\S]*?)</script>', txt); open('/tmp/client_check.js','w').write('\n;\n'.join(x for x in s if x.strip()))"
+          node --check /tmp/client_check.js
+
+      - name: Run zero-dependency test suite (clean environment)
+        run: env -i PATH="$PATH" HOME="$(mktemp -d)" TERM="xterm-256color" python3 -m unittest discover -s tests -v

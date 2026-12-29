@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Break & Build Swades Hackathon Guide
+    url: https://github.com/Xerv-Org/Swades/blob/main/BREAK_SWADES.md
+    about: Tracks, rules, v0.2.0 bounties, and NeTuArk submission flow.
+  - name: Architecture Overview
+    url: https://github.com/Xerv-Org/Swades/blob/main/ARCHITECTURE.md
+    about: Engine topology, plan state, ephemeral handoff, and extension guides.

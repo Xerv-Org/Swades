@@ -1,0 +1,45 @@
+name: Feature Request
+description: Propose a new capability, connector, UX upgrade, or v0.2.0 CUA idea.
+title: "[feat]: "
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: track
+    attributes:
+      label: Hackathon / Roadmap Track
+      options:
+        - Build Swades
+        - Wildcard
+        - v0.2.0 Apex CUA
+    validations:
+      required: true
+
+  - type: textarea
+    id: use_case
+    attributes:
+      label: Problem / Use Case
+      description: What real task does this unlock for Swades users?
+    validations:
+      required: true
+
+  - type: textarea
+    id: architecture
+    attributes:
+      label: Proposed Architecture
+      description: Describe modules, API/SSE changes, or decoupled sidecar boundaries.
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: zero_dep
+    attributes:
+      label: Zero-Dependency Check
+      options:
+        - label: This keeps Swades core 100% pure Python 3.10+ standard library (any optional sidecar/MCP server is strictly decoupled).
+          required: true
+
+  - type: input
+    id: netuark_url
+    attributes:
+      label: Optional NeTuArk Demo Link
+      placeholder: "https://netuark.pages.dev/..."
