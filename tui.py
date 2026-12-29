@@ -382,7 +382,8 @@ def _fmt_answer(text):
         elif line.startswith("#"):
             out.append(f"{C}{B}{line}{R}")
         else:
-            out.append(f"{W}{re.sub(r'\*\*(.+?)\*\*', rf'{C}{B}\1{R}{W}', line)}{R}")
+            rendered = re.sub(r"\*\*(.+?)\*\*", rf"{C}{B}\1{R}{W}", line)
+            out.append(f"{W}{rendered}{R}")
     return "\n".join(out)
 
 class _Spinner:
