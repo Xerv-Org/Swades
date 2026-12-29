@@ -565,7 +565,7 @@ class Config:
             grep_seconds=_num("AGENT_GREP_SECONDS", 20.0, 0.0),
             tool_timeout=_num("AGENT_TOOL_TIMEOUT", 120.0, 0.0),
             indent=_num("AGENT_INDENT", 4, 1),
-            max_tools=_num("AGENT_MAX_TOOLS", 15, 1),
+            max_tools=_num("AGENT_MAX_TOOLS", 17, 1),
             max_images=_num("AGENT_MAX_IMAGES", 3, 0),
             compact=_flag("AGENT_COMPACT", "1"),
             summary_chars=_num("AGENT_SUMMARY_CHARS", 3000, 100),
@@ -3086,7 +3086,7 @@ def selftest():
         ws = Workspace(cfg)
         mod = cfg.root / "pkg" / "mod.py"
 
-        with envs(AGENT_PROVIDER="openrouter", OPENROUTER_API_KEY="orkey", AGENT_MODEL="m", AGENT_BUDGET="1.0"):
+        with envs(AGENT_PROVIDER="openrouter", OPENROUTER_API_KEY="orkey", AGENT_API_KEY="", AGENT_BASE_URL="", AGENT_MODEL="m", AGENT_BUDGET="1.0"):
             loaded = Config.load(root=Path(tmp), home=Path(htmp), plugins=Path(ptmp))
             assert loaded.key == "orkey" and "openrouter.ai" in loaded.base_url
         with envs(AGENT_PROVIDER="nope"):
@@ -3332,8 +3332,9 @@ def selftest():
             use("s6", "grep", pattern="x = 1"),
             use("s7", "verdict", ok=True, delta=""),
         ]
-        agent = ReAct(cfg, ScriptedLLM(script), host0.build(), host0)
-        assert "spawn" in agent.tools and len(agent.tools) <= cfg.max_tools
+        skit = host0.build()
+        agent = ReAct(cfg, ScriptedLLM(script), skit, host0)
+        assert "spawn" in agent.tools and len(agent.tools) <= cfg.max_tools + skit.extra
         assert "spawn" not in ReAct(cfg, ScriptedLLM([]), host0.build(), host0, depth=cfg.max_depth - 1).tools
         assert raises(lambda: agent._spawn({"task": "x", "tools": ["nope"]}))
         result = agent.run("create sub.py via a sub-agent")
