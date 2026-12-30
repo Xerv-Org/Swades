@@ -15,6 +15,7 @@ Closes #
 -
 
 ## Pre-PR Checklist
+- [ ] I followed all 8 **Swades Code Rules** in [CONTRIBUTION.md](../CONTRIBUTION.md) / [CONTRIBUTING.md](../CONTRIBUTING.md) (no `//TODO`, no untested code, minimum moving parts, non-obvious comments only).
 - [ ] Zero external Python dependencies added to Swades core (stdlib only).
 - [ ] `python3 -m py_compile main.py swades_daemon.py tui.py handoff_cli.py` passes.
 - [ ] Clean-env `python3 -m unittest discover -s tests` passes with 100% pass rate.

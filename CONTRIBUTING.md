@@ -1,6 +1,19 @@
 # Contributing to Swades
 
-Thanks for contributing! Swades is intentionally minimal, fast, and **pure Python 3.10+ standard library only**.
+> **Mandatory:** Read and follow all 8 **Swades Code Rules** below (also in [CONTRIBUTION.md](CONTRIBUTION.md)). Violations are rejected without negotiation.
+
+## Swades Code Rules (Strict & Absolute)
+
+1. **Untested code is rejected.** No discussion. No exceptions. If it wasn't run and verified, it does not enter the codebase.
+2. **You are fully responsible for every line you submit.** AI-generated code is treated as your own work. "The model wrote it" is not an argument. If you cannot explain every line, do not submit it.
+3. **Zero tolerance for placeholders and hardcoding.** Any presence of `//TODO`, placeholders, unfinished logic, or hard-coded values that belong in config results in immediate rejection. No warnings.
+4. **High scrutiny on AI-generated code.** Low-signal boilerplate or slop is rejected regardless of source.
+5. **Solve the problem with the absolute minimum number of lines and moving parts.** Extra complexity is a defect.
+6. **Comments are restricted.** Only non-obvious intent is allowed. Explanatory comments that restate the code will be deleted. Prefer self-documenting code.
+7. **Clarity is non-negotiable.** Clever, dense, or prematurely "optimized" code that reduces readability is rejected.
+8. **These rules are absolute.** Fix the code or do not submit.
+
+---
 
 ## Local Setup (Zero Virtualenv Required)
 
@@ -10,12 +23,11 @@ cd Swades
 python3 main.py --plugins
 ```
 
-## Core Rules
+## Architecture & Dependency Rules
 
 1. **Zero external Python dependencies** in Swades core (`main.py`, `swades_daemon.py`, `tui.py`, `handoff_cli.py`, `engine/*`). Optional sidecars or external MCP servers must stay strictly decoupled.
-2. **Keep diffs minimal and focused.** Add unit tests for every bug fix or new capability.
-3. **Respect the single-file Web UI.** If you edit `client/index.html`, keep Desktop, Mobile, and Android TV layouts intact and validate inline JS with `node --check`.
-4. **Never commit secrets** (`.env`, API keys, tokens, or local sandbox state).
+2. **Respect the single-file Web UI.** If you edit `client/index.html`, keep Desktop, Mobile, and Android TV layouts intact and validate inline JS with `node --check`.
+3. **Never commit secrets** (`.env`, API keys, tokens, or local sandbox state).
 
 ## Pre-PR Verification Commands
 
