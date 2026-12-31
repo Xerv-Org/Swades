@@ -1,0 +1,79 @@
+name: Hackathon Submission Gate
+
+on:
+  issues:
+    types: [opened]
+  pull_request_target:
+    types: [opened]
+
+permissions:
+  issues: write
+  pull-requests: write
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Enforce April 5, 2027 23:59 IST deadline and post checklist
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const DEADLINE_UTC = Date.parse('2027-04-05T18:29:59Z');
+            const item = context.payload.pull_request || context.payload.issue;
+            if (!item) return;
+
+            const sender = context.payload.sender || {};
+            if (sender.type === 'Bot') return;
+            if (item.author_association === 'OWNER') return;
+
+            const number = item.number;
+            const now = Date.now();
+            const bodyText = String(item.body || '');
+            const hasNetuark = /netuark\.pages\.dev/i.test(bodyText);
+
+            if (now > DEADLINE_UTC) {
+              await github.rest.issues.addLabels({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: number,
+                labels: ['post-deadline']
+              });
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: number,
+                body: [
+                  'This entry was opened after the hard submission deadline (`April 5, 2027 · 23:59 IST` / `2027-04-05T18:29:59Z`) and is excluded from hackathon judging.',
+                  '',
+                  'Standard open-source contributions remain welcome on `main`.'
+                ].join('\n')
+              });
+              return;
+            }
+
+            await github.rest.issues.addLabels({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: number,
+              labels: ['hackathon-submission']
+            });
+
+            const netuarkStatus = hasNetuark
+              ? 'Detected'
+              : 'Missing — required before cutoff (`https://netuark.pages.dev/?invite=SWADES2026`, tag `#SwadesHackathon`)';
+
+            await github.rest.issues.createComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: number,
+              body: [
+                '### Swades `v0.1.0` Hackathon Submission Logged',
+                '',
+                '- **Timestamp Check:** Logged before hard cutoff (`April 5, 2027 · 23:59 IST` / `2027-04-05T18:29:59Z`).',
+                '- **Schedule:** Evaluation `April 6 – April 12, 2027` · Results `April 13, 2027`.',
+                '- **Mandatory Gates:**',
+                '  1. GitHub Actions CI green (`0` external Python core dependencies; `py_compile`, `unittest`, and `node --check`).',
+                '  2. Strict compliance with all 8 Swades Code Rules (`CONTRIBUTING.md`).',
+                `  3. NeTuArk \`#SwadesHackathon\` proof-of-work link: **${netuarkStatus}**.`
+              ].join('\n')
+            });

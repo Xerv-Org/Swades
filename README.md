@@ -8,8 +8,9 @@
 A zero-dependency, self-hostable AI Agent OS in pure Python 3.10+ standard library.
 One runtime powers a native TUI (100% login-free locally), a single-file obsidian Web UI (Desktop, Mobile & Android TV), vice-versa **PC ↔ Phone ephemeral workspace handoff**, live task-plan checklists, parallel subagents, `git worktree`-isolated routines, and **42 MCP/OAuth 2.1 connector presets**.
 
-> **Break & Build Swades `v0.1.0` Hackathon is live.**
-> Read [BREAK_SWADES.md](BREAK_SWADES.md), pick an open task in [GitHub Issues](https://github.com/Xerv-Org/Swades/issues), and post your demo + build log with `#SwadesHackathon` on [NeTuArk](https://netuark.pages.dev/?invite=SWADES2026).
+> **Break & Build Swades `v0.1.0` Hackathon** (`Dec 31, 2026 · 23:59 IST` → **Hard Cutoff: `April 5, 2027 · 23:59 IST` (`2027-04-05T18:29:59Z`)** · Judging `April 6–12, 2027` · Results `April 13, 2027`).
+> Read [BREAK_SWADES.md](BREAK_SWADES.md) for the 100-point rubric, eligibility (`1–4` members, MIT License), disqualification rules, and [GitHub Issues](https://github.com/Xerv-Org/Swades/issues), then link your `#SwadesHackathon` demo on [NeTuArk](https://netuark.pages.dev/?invite=SWADES2026).
+> Awards: **Verified Winner/Contributor Certificates, Permanent Founding Contributor Credit in `README.md` & Release Notes, and Core Maintainer Invites for top merged PRs.**
 
 ---
 
