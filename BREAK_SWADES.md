@@ -54,7 +54,7 @@ Claim tasks from [GitHub Issues](https://github.com/Xerv-Org/Swades/issues):
 1. **GitHub Entry Before Cutoff:** Pull Request or reproducible Bug Report opened on `https://github.com/Xerv-Org/Swades` on or before `2027-04-05T18:29:59Z` (`April 5, 2027 · 23:59 IST`).
 2. **Passing CI:** GitHub Actions CI green (`0` external Python core dependencies; `py_compile`, `unittest`, and `node --check` passing).
 3. **Strict Compliance with All 8 Swades Code Rules:** Read [CONTRIBUTING.md](CONTRIBUTING.md) (`0` untested code, `0` `//TODO`s/placeholders/hardcoding, `0` unreviewed AI slop, minimum lines and moving parts).
-4. **Public Proof-of-Work Demo:** Short demo video + build/break log posted on [NeTuArk](https://netuark.pages.dev/?invite=SWADES2026) tagged `#SwadesHackathon` and linked inside the GitHub PR or Issue before the cutoff. *(Kaggle participants: link both the GitHub PR/Issue and NeTuArk post in the Kaggle Writeup.)*
+4. **Public Proof-of-Work Demo:** Short demo video + build/break log posted on [NeTuArk](https://netuark.pages.dev/frontend/auth?invite=SWADES2026) tagged `#SwadesHackathon` and linked inside the GitHub PR or Issue before the cutoff. *(Kaggle participants: link both the GitHub PR/Issue and NeTuArk post in the Kaggle Writeup.)*
 
 ## Automatic Disqualification Conditions
 

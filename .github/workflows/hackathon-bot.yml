@@ -60,7 +60,7 @@ jobs:
 
             const netuarkStatus = hasNetuark
               ? 'Detected'
-              : 'Missing — required before cutoff (`https://netuark.pages.dev/?invite=SWADES2026`, tag `#SwadesHackathon`)';
+              : 'Missing — required before cutoff (`https://netuark.pages.dev/frontend/auth?invite=SWADES2026`, tag `#SwadesHackathon`)';
 
             await github.rest.issues.createComment({
               owner: context.repo.owner,
