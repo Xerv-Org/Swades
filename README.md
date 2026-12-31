@@ -1,3 +1,7 @@
+<p align="left">
+  <img src="https://xerv.netlify.app/assets/logos/swades-logo.png" alt="Swades Logo" width="76" />
+</p>
+
 # Swades
 
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/)
